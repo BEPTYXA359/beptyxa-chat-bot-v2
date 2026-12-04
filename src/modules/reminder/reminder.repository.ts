@@ -31,10 +31,15 @@ export class ReminderRepository {
     id: string,
     updateData: Partial<ReminderDocument>,
     chatId?: number,
+    unsetFields: ReadonlyArray<keyof ReminderDocument> = [],
   ): Promise<void> {
+    const unset = Object.fromEntries(unsetFields.map((field) => [field, ''] as const));
     await this.collection.updateOne(
       { _id: new ObjectId(id), ...(chatId === undefined ? {} : { chatId }) },
-      { $set: updateData },
+      {
+        $set: updateData,
+        ...(Object.keys(unset).length === 0 ? {} : { $unset: unset }),
+      },
     );
   }
 
