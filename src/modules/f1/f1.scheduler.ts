@@ -14,6 +14,10 @@ const POLL_JOB = 'f1_session_poll';
 const DELIVERY_JOB = 'f1_session_delivery';
 const POLL_DELAY_MS = 15 * 60_000;
 const POLL_WINDOW_MS = 4 * 60 * 60_000;
+// Jolpica публикует протоколы с лагом в часы (квалификация — до 6+), поэтому после
+// окна быстрого поллинга продолжаем раз в час до конца catch-up-окна: иначе доставка
+// уезжает на ежедневный reconcile следующей ночи
+const SLOW_POLL_DELAY_MS = 60 * 60_000;
 // классификация может выйти позже окна поллинга или бот мог лежать:
 // в течение суток после окна пробуем достать протокол при каждом reconcile
 const CATCH_UP_WINDOW_MS = 24 * 60 * 60_000;
@@ -154,10 +158,8 @@ export class F1Scheduler {
 
       const cached = await this.repository.getSessionResult(session.id);
       if (!cached) {
-        if (!inPollWindow) {
-          await this.catchUpSession(session);
-          continue;
-        }
+        // протокола в кэше нет — держим poll-джоб до конца catch-up-окна: в первые
+        // 4 часа тик раз в 15 минут, дальше раз в час (каденс решает pollSession)
         wantedPollIds.add(session.id);
         if (!existingPolls.some((job) => job.data.sessionId === session.id)) {
           await this.schedulePoll(session, new Date(Math.max(sessionEnd + POLL_DELAY_MS, now)));
@@ -197,26 +199,31 @@ export class F1Scheduler {
     const session = this.sessions(calendar).find((item) => item.id === sessionId);
     if (!session) return;
     const now = this.now().getTime();
-    if (now > Date.parse(session.expectedEnd) + POLL_WINDOW_MS) return;
+    const sessionEnd = Date.parse(session.expectedEnd);
+    // спустя сутки протокол достанет ближайший reconcile (прогрев старых сессий)
+    if (now > sessionEnd + CATCH_UP_WINDOW_MS) return;
+
+    const inPollWindow = now <= sessionEnd + POLL_WINDOW_MS;
+    const delay = inPollWindow ? POLL_DELAY_MS : SLOW_POLL_DELAY_MS;
 
     try {
       const result = await this.service.getSessionResult(session, true);
       if (!result) {
-        job.schedule(new Date(now + POLL_DELAY_MS));
+        job.schedule(new Date(now + delay));
         return;
       }
 
-      if ((await this.publishSession(session, true)) === 'waiting') {
-        job.schedule(new Date(now + POLL_DELAY_MS));
+      if ((await this.publishSession(session, inPollWindow)) === 'waiting') {
+        job.schedule(new Date(now + delay));
         return;
       }
       await this.agenda.cancel({ name: POLL_JOB, data: { sessionId } });
     } catch (error) {
       logger.warn(
         { err: error, sessionId },
-        'Ошибка polling результатов Ф1; повтор через 15 минут',
+        'Ошибка polling результатов Ф1; повтор по каденсу поллинга',
       );
-      job.schedule(new Date(now + POLL_DELAY_MS));
+      job.schedule(new Date(now + delay));
     }
   }
 
@@ -244,20 +251,6 @@ export class F1Scheduler {
     }
     await this.scheduleDeliveries(session);
     return 'published';
-  }
-
-  /** Протокол опубликовался позже окна поллинга или бот пропустил сессию */
-  private async catchUpSession(session: F1SessionSchedule): Promise<void> {
-    try {
-      const result = await this.service.getSessionResult(session, true);
-      if (!result) return;
-      await this.publishSession(session, false);
-    } catch (error) {
-      logger.warn(
-        { err: error, sessionId: session.id },
-        'Ошибка достройки пропущенного протокола Ф1',
-      );
-    }
   }
 
   async deliverSession(sessionId: string, chatId: number): Promise<void> {

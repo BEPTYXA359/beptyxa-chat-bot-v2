@@ -245,17 +245,17 @@ describe('F1Scheduler.reconcile', () => {
     expect(poll?.at).toEqual(new Date('2026-03-01T17:35:00.000Z'));
   });
 
-  it('достаёт протокол, опубликованный после окна поллинга, в течение суток', async () => {
-    // окно поллинга: 17:00 + 4 часа; сейчас 23:00 — результат появился позже окна
+  it('держит poll-джоб для протокола, опубликованного после окна поллинга', async () => {
+    // окно поллинга: 17:00 + 4 часа; сейчас 23:00 — результата ещё нет, поллим дальше
     const { scheduler, service, created } = createScheduler(new Date('2026-03-01T23:00:00Z'));
-    service.getSessionResult.mockResolvedValue(published);
     await scheduler.reconcile();
 
-    expect(service.getSessionResult).toHaveBeenCalledWith(race, true);
-    // после окна ждать свежий кубок уже бессмысленно — фиксируем какой есть
-    expect(service.captureStandings).toHaveBeenCalledWith(race, { allowStaleStandings: true });
-    expect(created.filter((job) => job.name === JOB_DELIVERY)).toHaveLength(3);
-    expect(created.some((job) => job.name === JOB_POLL)).toBe(false);
+    // reconcile сам не ходит в источник — доставку сделает ближайший тик pollSession
+    expect(service.getSessionResult).not.toHaveBeenCalled();
+    expect(service.captureStandings).not.toHaveBeenCalled();
+    expect(created.filter((job) => job.name === JOB_DELIVERY)).toHaveLength(0);
+    const poll = created.find((job) => job.name === JOB_POLL);
+    expect(poll?.at).toEqual(new Date('2026-03-01T23:00:00.000Z'));
   });
 
   it('прогревает протокол старой сессии для обзора, но не поллит её', async () => {
@@ -342,8 +342,28 @@ describe('F1Scheduler.pollSession', () => {
     expect(job.schedule).toHaveBeenCalledWith(new Date('2026-03-01T17:35:00.000Z'));
   });
 
-  it('прекращает поллинг через четыре часа', async () => {
+  it('после окна поллинга переходит на часовой интервал, но не бросает сессию', async () => {
+    // Jolpica публикует протоколы с лагом до 6+ часов — окно 4 часа часто коротко
     const { scheduler, service } = createScheduler(new Date('2026-03-01T21:01:00Z'));
+    const job = createJob();
+    await scheduler.pollSession(job, race.id);
+    expect(service.getSessionResult).toHaveBeenCalledWith(race, true);
+    expect(job.schedule).toHaveBeenCalledWith(new Date('2026-03-01T22:01:00.000Z'));
+  });
+
+  it('доставляет протокол, появившийся в медленной фазе поллинга', async () => {
+    const { scheduler, service, created } = createScheduler(new Date('2026-03-01T21:01:00Z'));
+    service.getSessionResult.mockResolvedValue(published);
+    const job = createJob();
+    await scheduler.pollSession(job, race.id);
+    // после окна ждать свежий кубок уже бессмысленно — фиксируем какой есть
+    expect(service.captureStandings).toHaveBeenCalledWith(race, { allowStaleStandings: true });
+    expect(created.filter((job) => job.name === JOB_DELIVERY)).toHaveLength(3);
+    expect(job.schedule).not.toHaveBeenCalled();
+  });
+
+  it('прекращает поллинг через сутки после сессии', async () => {
+    const { scheduler, service } = createScheduler(new Date('2026-03-02T17:01:00Z'));
     const job = createJob();
     await scheduler.pollSession(job, race.id);
     expect(service.getSessionResult).not.toHaveBeenCalled();
