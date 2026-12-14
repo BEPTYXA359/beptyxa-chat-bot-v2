@@ -432,7 +432,7 @@ export class ReminderService {
         this.steamService.convertEditions(info.subscriptions, options),
         info.headerImage,
         info.gameName,
-        info.hasRussianLanguage,
+        info.hasRussianText,
         info.releaseDate,
         info.isComingSoon,
         info.isGameFree,

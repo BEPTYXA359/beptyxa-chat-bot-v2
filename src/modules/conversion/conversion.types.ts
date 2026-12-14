@@ -6,7 +6,10 @@ import {
   RATES_SOURCE_LABELS_GENITIVE,
 } from '../currency/currency.types';
 
-/** Путь конвертации цен Steam */
+/** Формат ответа с ценами Steam */
+export const steamDisplayModeSchema = z.enum(['table', 'image']);
+export type SteamDisplayMode = z.infer<typeof steamDisplayModeSchema>;
+
 export const steamPathSchema = z.enum(['converter', 'steam', 'usd_bridge']);
 export type SteamConversionPath = z.infer<typeof steamPathSchema>;
 
@@ -23,6 +26,7 @@ export const steamConversionSettingsSchema = z.object({
   /** Валюта, в которую конвертируем цены */
   targetCurrency: steamTargetCurrencySchema,
   path: steamPathSchema,
+  displayMode: steamDisplayModeSchema.default('table'),
   /** Источник курса для путей с конвертером — независимый от основного */
   ratesSource: ratesSourceSchema.default('openexchangerates'),
   /** Доп. процент сверх конвертации (комиссия банка/сервиса) */
@@ -46,6 +50,7 @@ export const updateConversionSettingsSchema = z.object({
       region: steamRegionSchema,
       targetCurrency: steamTargetCurrencySchema,
       path: steamPathSchema,
+      displayMode: steamDisplayModeSchema,
       ratesSource: ratesSourceSchema,
       extraPercent: steamExtraPercentSchema,
     })
@@ -61,6 +66,7 @@ export const DEFAULT_CONVERSION_SETTINGS: ConversionSettings = {
     region: 'kz',
     targetCurrency: 'RUB',
     path: 'converter',
+    displayMode: 'table',
     ratesSource: 'openexchangerates',
     extraPercent: 0,
   },

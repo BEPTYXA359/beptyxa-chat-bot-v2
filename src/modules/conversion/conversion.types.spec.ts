@@ -20,9 +20,10 @@ describe('describeSteamConversion', () => {
     expect(describeSteamConversion(steam('cbrf', 'usd_bridge'))).toBe('Steam → USD → ЦБ РФ');
   });
 
-  it('дефолты: путь «всё по курсу конвертера», steam-источник независимый OXR', () => {
+  it('дефолты: путь «всё по курсу конвертера», steam-источник независимый OXR, таблицы', () => {
     expect(DEFAULT_CONVERSION_SETTINGS.steam.path).toBe('converter');
     expect(DEFAULT_CONVERSION_SETTINGS.steam.ratesSource).toBe('openexchangerates');
+    expect(DEFAULT_CONVERSION_SETTINGS.steam.displayMode).toBe('table');
   });
 });
 
@@ -34,6 +35,16 @@ describe('updateConversionSettingsSchema (PATCH)', () => {
     expect(result.data.steam).toEqual({ path: 'steam' });
     expect(result.data.steam?.ratesSource).toBeUndefined();
     expect(result.data.steam?.extraPercent).toBeUndefined();
+    expect(result.data.steam?.displayMode).toBeUndefined();
+  });
+
+  it('принимает только известные режимы отображения Steam', () => {
+    expect(
+      updateConversionSettingsSchema.safeParse({ steam: { displayMode: 'image' } }).success,
+    ).toBe(true);
+    expect(
+      updateConversionSettingsSchema.safeParse({ steam: { displayMode: 'carousel' } }).success,
+    ).toBe(false);
   });
 
   it('частичный steam-патч валидирует каждое поле по отдельности', () => {
@@ -43,6 +54,7 @@ describe('updateConversionSettingsSchema (PATCH)', () => {
       { steam: { targetCurrency: 'USD' } },
       { steam: { ratesSource: 'tbank' } },
       { steam: { extraPercent: 2.5 } },
+      { steam: { displayMode: 'image' } },
     ]) {
       expect(updateConversionSettingsSchema.safeParse(patch).success).toBe(true);
     }

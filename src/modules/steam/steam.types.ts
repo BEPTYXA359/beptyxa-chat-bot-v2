@@ -76,6 +76,9 @@ export type SteamGameDetails = z.infer<typeof SteamGameDetailsSchema>;
 
 export const REQUEST_DELAY_MS = 1000;
 export const BUNDLE_CACHE_TTL_MS = 10 * 60 * 1000;
+export const GAME_CACHE_TTL_MS = 10 * 60 * 1000;
+export const DLC_CACHE_TTL_MS = 10 * 60 * 1000;
+export const STEAM_CACHE_MAX_ENTRIES = 500;
 
 /** Цена в валюте региона без конвертации (то, что кладём в кэш бандлов) */
 export interface EditionInfo {

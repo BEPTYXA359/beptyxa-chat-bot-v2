@@ -34,6 +34,9 @@ export class ConversionSettingsRepository {
     if (patch.steam?.extraPercent !== undefined) {
       set['steam.extraPercent'] = patch.steam.extraPercent;
     }
+    if (patch.steam?.displayMode !== undefined) {
+      set['steam.displayMode'] = patch.steam.displayMode;
+    }
 
     const result = await this.collection.findOneAndUpdate(
       { chatId },

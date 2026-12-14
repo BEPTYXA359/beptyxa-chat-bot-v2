@@ -27,6 +27,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Install Chromium
+        run: npx playwright install --with-deps --only-shell chromium
+
       - name: Test
         run: npm test
 

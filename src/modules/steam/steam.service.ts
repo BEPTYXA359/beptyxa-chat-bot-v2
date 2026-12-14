@@ -1,7 +1,11 @@
 import { CurrencyService } from '../currency/currency.service';
 import { describeSteamConversion } from '../conversion/conversion.types';
+import { TtlCache } from '../../shared/utils/ttl-cache.util';
 import {
   BUNDLE_CACHE_TTL_MS,
+  DLC_CACHE_TTL_MS,
+  GAME_CACHE_TTL_MS,
+  STEAM_CACHE_MAX_ENTRIES,
   ConvertedEdition,
   EditionInfo,
   REQUEST_DELAY_MS,
@@ -42,9 +46,29 @@ const RELEASE_DATE_MONTHS: Record<string, number> = {
   dec: 11,
 };
 
+/**
+ * Русский в списке языков Steam: имя может быть «Russian» или «Русский».
+ * Lookbehind отсекает «белорусский» и «Belarusian», которые содержат «русский»/«russian» внутри
+ */
+const RUSSIAN_LANGUAGE_PATTERN = /(?<![a-zа-яё])(?:russian|русский)/i;
+/** Полная поддержка (интерфейс и озвучка) помечена звёздочкой: Russian<strong>*</strong> */
+const RUSSIAN_AUDIO_PATTERN =
+  /(?<![a-zа-яё])(?:russian|русский)\s*(?:<[^>]+>\s*)*<strong>\*<\/strong>/i;
+
 export class SteamService {
   private lastRequestTime = 0;
-  private bundlesCache = new Map<string, { bundles: EditionInfo[]; fetchedAt: number }>();
+  private readonly gameCache = new TtlCache<Awaited<ReturnType<SteamService['getGameInfo']>>>(
+    GAME_CACHE_TTL_MS,
+    STEAM_CACHE_MAX_ENTRIES,
+  );
+  private readonly dlcCache = new TtlCache<EditionInfo[]>(
+    DLC_CACHE_TTL_MS,
+    STEAM_CACHE_MAX_ENTRIES,
+  );
+  private readonly bundlesCache = new TtlCache<EditionInfo[]>(
+    BUNDLE_CACHE_TTL_MS,
+    STEAM_CACHE_MAX_ENTRIES,
+  );
 
   constructor(private readonly currencyService: CurrencyService) {}
 
@@ -67,12 +91,17 @@ export class SteamService {
     dlcIds: number[];
     headerImage: string | null;
     gameName: string;
-    hasRussianLanguage: boolean;
+    hasRussianText: boolean;
+    hasRussianVoice: boolean;
     releaseDate: string | null;
     isComingSoon: boolean;
     isGameFree: boolean;
     currency: string;
   }> {
+    const cacheKey = `${appId}:${cc}`;
+    const cachedGame = this.gameCache.get(cacheKey);
+    if (cachedGame) return cachedGame;
+
     const response = await this.throttledFetch(
       `https://store.steampowered.com/api/appdetails?cc=${cc}&appids=${appId}`,
     );
@@ -134,20 +163,25 @@ export class SteamService {
       }
     }
 
-    return {
+    const result = {
       editions,
       subscriptions,
       dlcIds: gameData.dlc || [],
       headerImage: gameData.header_image || null,
       gameName: gameData.name,
-      hasRussianLanguage: gameData.supported_languages
-        ? /рус|russian/i.test(gameData.supported_languages)
+      hasRussianText: gameData.supported_languages
+        ? RUSSIAN_LANGUAGE_PATTERN.test(gameData.supported_languages)
+        : false,
+      hasRussianVoice: gameData.supported_languages
+        ? RUSSIAN_AUDIO_PATTERN.test(gameData.supported_languages)
         : false,
       releaseDate: gameData.release_date?.date || null,
       isComingSoon: gameData.release_date?.coming_soon || false,
       isGameFree: gameData.is_free,
       currency,
     };
+    this.gameCache.set(cacheKey, result);
+    return result;
   }
 
   public async getDlcInfo(
@@ -156,8 +190,13 @@ export class SteamService {
     onProgress?: (current: number, total: number) => Promise<void>,
     cc: string = 'kz',
   ): Promise<EditionInfo[]> {
+    const cacheKey = `${cc}:${dlcIds.join('-')}`;
+    const cachedDlcs = this.dlcCache.get(cacheKey);
+    if (cachedDlcs) return cachedDlcs;
+
     const currency = STEAM_REGION_CURRENCY[cc.toLowerCase()] ?? 'KZT';
     const dlcs: EditionInfo[] = [];
+    let hasFailedRequests = false;
 
     for (const [index, id] of dlcIds.entries()) {
       if (onProgress) await onProgress(index + 1, dlcIds.length);
@@ -200,11 +239,22 @@ export class SteamService {
           currency,
         });
       } catch (error) {
+        hasFailedRequests = true;
         logger.warn({ err: error, dlcId: id }, 'Ошибка при получении DLC');
       }
     }
 
+    // неполный список в кэш не кладём: иначе 10 минут все будут получать карточку без части DLC
+    if (hasFailedRequests) return dlcs;
+
+    this.dlcCache.set(cacheKey, dlcs);
     return dlcs;
+  }
+
+  /** Цены DLC из кэша без запросов в Steam; null — если кэша нет или истёк */
+  public getCachedDlc(dlcIds: number[], cc: string = 'kz'): EditionInfo[] | null {
+    if (dlcIds.length === 0) return null;
+    return this.dlcCache.get(`${cc}:${dlcIds.join('-')}`);
   }
 
   public async getBundlesInfo(
@@ -214,10 +264,8 @@ export class SteamService {
   ): Promise<EditionInfo[]> {
     // цены сырые, в валюте региона — ключ кэша должен включать регион
     const cacheKey = `${appId}:${cc}`;
-    const cached = this.bundlesCache.get(cacheKey);
-    if (cached && Date.now() - cached.fetchedAt < BUNDLE_CACHE_TTL_MS) {
-      return cached.bundles;
-    }
+    const cachedBundles = this.bundlesCache.get(cacheKey);
+    if (cachedBundles) return cachedBundles;
 
     const inputJson = encodeURIComponent(
       JSON.stringify({
@@ -242,7 +290,7 @@ export class SteamService {
         .map((option) => this.bundleOptionToEdition(option, gameName, currency))
         .filter((bundle): bundle is EditionInfo => bundle !== null);
 
-      this.bundlesCache.set(cacheKey, { bundles, fetchedAt: Date.now() });
+      this.bundlesCache.set(cacheKey, bundles);
 
       return bundles;
     } catch (error) {
@@ -359,8 +407,7 @@ export class SteamService {
     }
   }
 
-  /** Подпись, каким путём считалась конвертация (для футера сообщений) */
-  public conversionNote(options: SteamConversionOptions): string {
+  public conversionDescription(options: SteamConversionOptions): string {
     const description = describeSteamConversion({
       path: options.path,
       ratesSource: options.ratesSource,
@@ -369,14 +416,19 @@ export class SteamService {
       options.extraPercent > 0
         ? ` + ${options.extraPercent.toLocaleString('ru-RU', { maximumFractionDigits: 2 })}%`
         : '';
-    return `_(цены: ${description}${percent})_`;
+    return `цены: ${description}${percent}`;
+  }
+
+  /** Подпись, каким путём считалась конвертация (для футера сообщений) */
+  public conversionNote(options: SteamConversionOptions): string {
+    return `_(${this.conversionDescription(options)})_`;
   }
 
   public formatGameInline(
     editions: ConvertedEdition[],
     subscriptions: ConvertedEdition[],
     gameName: string,
-    hasRussianLanguage?: boolean,
+    hasRussianText?: boolean,
     releaseDate?: string | null,
     isComingSoon?: boolean,
     isGameFree?: boolean,
@@ -384,7 +436,7 @@ export class SteamService {
     const parts: string[] = [];
 
     let title = `*${this.escapeTableCell(gameName)}*`;
-    if (hasRussianLanguage) title += ' 🇷🇺';
+    if (hasRussianText) title += ' 🇷🇺';
     parts.push(title);
 
     if (isComingSoon) {
@@ -433,7 +485,7 @@ export class SteamService {
     subscriptions: ConvertedEdition[],
     headerImage?: string | null,
     gameName?: string,
-    hasRussianLanguage?: boolean,
+    hasRussianText?: boolean,
     releaseDate?: string | null,
     isComingSoon?: boolean,
     isGameFree?: boolean,
@@ -447,7 +499,7 @@ export class SteamService {
 
     if (gameName) {
       let title = `## ${this.escapeTableCell(gameName)}`;
-      if (hasRussianLanguage) {
+      if (hasRussianText) {
         title += ' ![🇷🇺](tg://emoji?id=5427133701861434230)';
       }
       parts.push(title);
@@ -632,7 +684,7 @@ export class SteamService {
     return a.toUpperCase() === b.toUpperCase();
   }
 
-  private formatMoney(amount: number, currency: string): string {
+  public formatMoney(amount: number, currency: string): string {
     try {
       return new Intl.NumberFormat('ru-RU', {
         style: 'currency',
@@ -710,7 +762,7 @@ export class SteamService {
     return name;
   }
 
-  private extractPeriod(name: string): string {
+  public formatSubscriptionPeriod(name: string): string {
     const match = name.match(/\/([^/]+)$/);
     return match ? match[1].trim() : 'мес.';
   }
@@ -718,7 +770,7 @@ export class SteamService {
   private formatSubscriptionTable(subscriptions: ConvertedEdition[]): string {
     const rows = subscriptions.map((item) => {
       const name = this.escapeHtml(item.name);
-      const period = this.extractPeriod(item.name);
+      const period = this.formatSubscriptionPeriod(item.name);
       const converted = this.formatConvertedPriceHtml(item);
       const price =
         converted !== null
@@ -764,7 +816,7 @@ export class SteamService {
     };
   }
 
-  private formatReleaseDate(dateStr: string): string {
+  public formatReleaseDate(dateStr: string): string {
     if (/^(?:Ещё не объявлена|To be announced)$/i.test(dateStr)) {
       return 'Дата выхода: Ещё не объявлена';
     }

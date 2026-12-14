@@ -14,6 +14,9 @@ import { CryptoService } from './shared/services/crypto.service';
 
 import { SteamService } from './modules/steam/steam.service';
 import { setupSteamCommands } from './modules/steam/steam.command';
+import { SteamCardService } from './modules/steam/steam-card.service';
+import { SteamHeroService } from './modules/steam/steam-hero.service';
+import { HtmlImageRenderer } from './shared/image-renderer/html-image.renderer';
 
 import { ChatRepository } from './modules/chat/chat.repository';
 import { ChatService } from './modules/chat/chat.service';
@@ -71,6 +74,12 @@ async function bootstrap() {
     const groqProvider = new GroqProvider();
 
     const steamService = new SteamService(currencyService);
+    const imageRenderer = new HtmlImageRenderer();
+    const steamCardService = new SteamCardService(
+      imageRenderer,
+      steamService,
+      new SteamHeroService(),
+    );
 
     const conversionSettingsRepository = new ConversionSettingsRepository(db);
     await conversionSettingsRepository.ensureIndexes();
@@ -160,7 +169,7 @@ async function bootstrap() {
       await next();
     });
 
-    setupSteamCommands(bot, reminderService);
+    setupSteamCommands(bot, reminderService, steamCardService);
     setupChatCommands(bot);
     setupSubscriptionCallbacks(bot, subscriptionService);
 
@@ -201,19 +210,23 @@ async function bootstrap() {
 
     const stopApp = async () => {
       logger.info('Останавливаем бота...');
-      await runner.stop();
-      // stop() не ждёт уже запущенные апдейты — дожидаемся их сами, но не
-      // дольше потолка, чтобы ручной Ctrl+C не вис на длинном LLM-стриме
-      const drainDeadline = Date.now() + 30_000;
-      while (runner.size() > 0 && Date.now() < drainDeadline) {
-        await new Promise((resolve) => setTimeout(resolve, 200));
+      try {
+        await runner.stop();
+        // stop() не ждёт уже запущенные апдейты — дожидаемся их сами, но не
+        // дольше потолка, чтобы ручной Ctrl+C не вис на длинном LLM-стриме
+        const drainDeadline = Date.now() + 30_000;
+        while (runner.size() > 0 && Date.now() < drainDeadline) {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+        await agenda.stop();
+        await webServer.stop();
+        await database.close();
+        currencyService.destroy();
+        await imageRenderer.close();
+      } finally {
+        // шаг остановки упал — процесс всё равно надо завершить, иначе контейнер ждёт SIGKILL
+        process.exit(0);
       }
-      await agenda.stop();
-      await webServer.stop();
-      await database.close();
-      currencyService.destroy();
-
-      process.exit(0);
     };
 
     process.once('SIGINT', stopApp);

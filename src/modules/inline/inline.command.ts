@@ -292,7 +292,7 @@ async function handleSteam(
         services.steam.convertEditions(gameInfo.editions, conversionOptions),
         services.steam.convertEditions(gameInfo.subscriptions, conversionOptions),
         gameInfo.gameName,
-        gameInfo.hasRussianLanguage,
+        gameInfo.hasRussianText,
         gameInfo.releaseDate,
         gameInfo.isComingSoon,
         gameInfo.isGameFree,

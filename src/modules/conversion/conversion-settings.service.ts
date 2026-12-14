@@ -23,6 +23,7 @@ export class ConversionSettingsService {
         path: doc.steam?.path ?? DEFAULT_CONVERSION_SETTINGS.steam.path,
         ratesSource: doc.steam?.ratesSource ?? DEFAULT_CONVERSION_SETTINGS.steam.ratesSource,
         extraPercent: doc.steam?.extraPercent ?? DEFAULT_CONVERSION_SETTINGS.steam.extraPercent,
+        displayMode: doc.steam?.displayMode ?? DEFAULT_CONVERSION_SETTINGS.steam.displayMode,
       },
     };
   }

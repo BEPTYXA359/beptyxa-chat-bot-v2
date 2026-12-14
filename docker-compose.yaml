@@ -3,6 +3,7 @@ services:
     build: .
     container_name: beptyxa-chat-bot-v2
     restart: unless-stopped
+    init: true
     env_file:
       - .env
     networks:

@@ -1,6 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CurrencyService } from '../currency/currency.service';
 import type { EditionInfo, SteamConversionOptions } from './steam.types';
+
+// уменьшаем лимит кэша, чтобы тест вытеснения не гонял сотни запросов
+vi.mock('./steam.types', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./steam.types')>()),
+  STEAM_CACHE_MAX_ENTRIES: 2,
+}));
 
 // импорт сервиса тянет logger → config, который требует NODE_ENV=development|production (vitest ставит test)
 process.env.NODE_ENV = 'development';
@@ -296,5 +302,219 @@ describe('formatDlcPages', () => {
     for (let index = 0; index < editions.length; index++) {
       expect(pages.filter((page) => page.includes(`DLC-${index}: `))).toHaveLength(1);
     }
+  });
+});
+
+describe('кэш цен', () => {
+  const appDetailsResponse = (appId: string, overrides: Record<string, unknown> = {}) => ({
+    [appId]: {
+      success: true,
+      data: {
+        name: `Game ${appId}`,
+        is_free: false,
+        header_image: 'https://example.com/header.jpg',
+        supported_languages: 'Русский',
+        release_date: { coming_soon: false, date: '12 марта 2026' },
+        package_groups: [
+          {
+            name: 'Purchase Options',
+            title: 'Купить',
+            subs: [
+              {
+                option_text: `Game ${appId} — Стандартное издание`,
+                price_in_cents_with_discount: 340000,
+              },
+            ],
+          },
+        ],
+        ...overrides,
+      },
+    },
+  });
+
+  const stubAppDetailsFetch = (
+    overrides: Record<string, unknown> = {},
+  ): ReturnType<typeof vi.fn> => {
+    const fetchMock = vi.fn((url: string | URL | Request) => {
+      const appId = new URL(String(url)).searchParams.get('appids') ?? '';
+      return Promise.resolve(
+        new Response(JSON.stringify(appDetailsResponse(appId, overrides)), { status: 200 }),
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  };
+
+  /** Часы с авто-шагом 2 сек на вызов: throttle не спит, кэш в пределах теста свежий */
+  const setupClock = () => {
+    let now = 1_000_000_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => {
+      now += 2000;
+      return now;
+    });
+    return {
+      advance: (ms: number) => {
+        now += ms;
+      },
+    };
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  describe('языковая поддержка', () => {
+    /** Данные реальных ответов Steam: имя языка + звёздочка полной поддержки (интерфейс и озвучка) */
+    it.each([
+      [
+        'озвучка и текст по звёздочке (Cyberpunk 2077)',
+        'Russian<strong>*</strong>, English<br><strong>*</strong>languages with full audio support',
+        true,
+        true,
+      ],
+      [
+        'только текст — звёздочки нет (Cities: Skylines)',
+        'English, French, German, Russian, Korean',
+        true,
+        false,
+      ],
+      ['русского в списке нет', 'English, French, German', false, false],
+      ['Belarusian — не русский', 'Belarusian, English', false, false],
+      ['белорусский — не русский', 'белорусский, русский<strong>*</strong>', true, true],
+      [
+        'звёздочка у другого языка (Dota 2)',
+        'English<strong>*</strong>, Russian, Korean<strong>*</strong><br><strong>*</strong>languages with full audio support',
+        true,
+        false,
+      ],
+    ])('%s', async (_label, languages, hasText, hasVoice) => {
+      setupClock();
+      stubAppDetailsFetch({ supported_languages: languages });
+      const service = createService(vi.fn());
+
+      const info = await service.getGameInfo('550');
+
+      expect(info.hasRussianText).toBe(hasText);
+      expect(info.hasRussianVoice).toBe(hasVoice);
+    });
+  });
+
+  it('getGameInfo кэшируется по appId и региону', async () => {
+    setupClock();
+    const fetchMock = stubAppDetailsFetch();
+    const service = createService(vi.fn());
+
+    await service.getGameInfo('550');
+    await service.getGameInfo('550');
+    await service.getGameInfo('550', 'ru');
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('getGameInfo повторно ходит в Steam после истечения TTL', async () => {
+    const clock = setupClock();
+    const fetchMock = stubAppDetailsFetch();
+    const service = createService(vi.fn());
+
+    await service.getGameInfo('550');
+    clock.advance(11 * 60 * 1000);
+    await service.getGameInfo('550');
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('кэш вытесняет самые старые записи при переполнении', async () => {
+    setupClock();
+    const fetchMock = stubAppDetailsFetch();
+    const service = createService(vi.fn());
+
+    await service.getGameInfo('550');
+    await service.getGameInfo('551');
+    await service.getGameInfo('552');
+    await service.getGameInfo('550');
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('getDlcInfo кэшируется по списку id и региону', async () => {
+    setupClock();
+    const fetchMock = stubAppDetailsFetch({
+      price_overview: { currency: 'KZT', initial: 400000, final: 340000, discount_percent: 15 },
+    });
+    const service = createService(vi.fn());
+
+    const first = await service.getDlcInfo([1, 2], 'Game 1', undefined, 'kz');
+    const second = await service.getDlcInfo([1, 2], 'Game 1', undefined, 'kz');
+    await service.getDlcInfo([1, 2], 'Game 1', undefined, 'ru');
+
+    expect(second).toEqual(first);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('getDlcInfo не кэширует неполный список, если часть запросов упала', async () => {
+    setupClock();
+    const overrides = {
+      price_overview: { currency: 'KZT', initial: 400000, final: 340000, discount_percent: 15 },
+    };
+    const respondWithDlc = (url: string | URL | Request) => {
+      const appId = new URL(String(url)).searchParams.get('appids') ?? '';
+      return Promise.resolve(
+        new Response(JSON.stringify(appDetailsResponse(appId, overrides)), { status: 200 }),
+      );
+    };
+    const fetchMock = vi.fn((url: string | URL | Request) =>
+      new URL(String(url)).searchParams.get('appids') === '2'
+        ? Promise.resolve(new Response('<html>Too many requests</html>', { status: 429 }))
+        : respondWithDlc(url),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const service = createService(vi.fn());
+
+    const partial = await service.getDlcInfo([1, 2], 'Game 1', undefined, 'kz');
+
+    expect(partial).toHaveLength(1);
+    expect(service.getCachedDlc([1, 2], 'kz')).toBeNull();
+
+    // следующий запрос снова идёт в Steam и, когда всё получилось, попадает в кэш
+    fetchMock.mockImplementation(respondWithDlc);
+    const complete = await service.getDlcInfo([1, 2], 'Game 1', undefined, 'kz');
+
+    expect(complete).toHaveLength(2);
+    expect(service.getCachedDlc([1, 2], 'kz')).toEqual(complete);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('getDlcInfo при попадании в кэш не дёргает прогресс', async () => {
+    setupClock();
+    stubAppDetailsFetch({
+      price_overview: { currency: 'KZT', initial: 400000, final: 340000, discount_percent: 15 },
+    });
+    const service = createService(vi.fn());
+    const onProgress = vi.fn().mockResolvedValue(undefined);
+
+    await service.getDlcInfo([1], 'Game 1');
+    await service.getDlcInfo([1], 'Game 1', onProgress, 'kz');
+
+    expect(onProgress).not.toHaveBeenCalled();
+  });
+
+  it('getCachedDlc отдаёт кэш без запросов и null при промахе или после TTL', async () => {
+    const clock = setupClock();
+    const fetchMock = stubAppDetailsFetch({
+      price_overview: { currency: 'KZT', initial: 400000, final: 340000, discount_percent: 15 },
+    });
+    const service = createService(vi.fn());
+
+    expect(service.getCachedDlc([1], 'kz')).toBeNull();
+
+    const cached = await service.getDlcInfo([1], 'Game 1', undefined, 'kz');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(service.getCachedDlc([1], 'kz')).toEqual(cached);
+    expect(service.getCachedDlc([], 'kz')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    clock.advance(11 * 60 * 1000);
+    expect(service.getCachedDlc([1], 'kz')).toBeNull();
   });
 });
