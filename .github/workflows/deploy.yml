@@ -27,6 +27,17 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Playwright version
+        id: playwright-version
+        run: echo "version=$(node -p "require('playwright-core/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      # браузер кэшируется между прогонами: install видит его на месте и пропускает скачивание
+      - name: Cache Playwright Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-chromium-only-shell
+
       - name: Install Chromium
         run: npx playwright install --with-deps --only-shell chromium
 
