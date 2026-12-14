@@ -63,14 +63,23 @@ export class HtmlImageRenderer {
     });
   }
 
-  /** Замер раскладки без скриншота: высота корня и высоты повторяющихся элементов по отдельности */
+  /** Замер раскладки без скриншота: высота корня, высоты повторяющихся элементов и элементов из extraSelectors */
   public layout(input: HtmlImageLayoutInput): Promise<HtmlImageLayout> {
     return this.enqueue(input, async (page) => {
       const root = await page.locator(input.selector ?? '[data-image-root]').boundingBox();
       const itemHeights = await page.$$eval(input.itemsSelector, (items) =>
         items.map((item) => item.getBoundingClientRect().height),
       );
-      return { height: root?.height ?? 0, itemHeights };
+      // селекторы замеряем по одному: объединённый запятой список вернул бы элементы в порядке документа
+      const extraHeights: number[] = [];
+      for (const selector of input.extraSelectors ?? []) {
+        extraHeights.push(
+          ...(await page.$$eval(selector, (elements) =>
+            elements.map((element) => element.getBoundingClientRect().height),
+          )),
+        );
+      }
+      return { height: root?.height ?? 0, itemHeights, extraHeights };
     });
   }
 

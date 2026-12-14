@@ -87,6 +87,26 @@ describe('HtmlImageRenderer', () => {
     }
   });
 
+  it('deviceScaleFactor удваивает плотность пикселей, не меняя раскладку', async () => {
+    const renderer = new HtmlImageRenderer(0);
+    try {
+      const scale1 = await renderer.render({ html: document(), width: 1200 });
+      const scale2 = await renderer.render({
+        html: document(),
+        width: 1200,
+        deviceScaleFactor: 2,
+      });
+      const size1 = pngSize(scale1);
+      const size2 = pngSize(scale2);
+
+      expect(size2.width).toBe(size1.width * 2);
+      // дробная высота при масштабировании клипа может отличаться на пиксель
+      expect(Math.abs(size2.height - size1.height * 2)).toBeLessThanOrEqual(2);
+    } finally {
+      await renderer.close();
+    }
+  });
+
   it('дробная высота корня не добирается посторонним рядом — скриншот по целым пикселям', async () => {
     const renderer = new HtmlImageRenderer(0);
     try {
@@ -133,6 +153,19 @@ describe('HtmlImageRenderer', () => {
       });
       expect(withoutItems.itemHeights).toEqual([]);
       expect(withoutItems.height).toBeGreaterThan(0);
+      expect(withoutItems.extraHeights).toEqual([]);
+
+      // extraSelectors: по одному значению на каждый найденный элемент, в порядке селекторов,
+      // даже если в документе они идут иначе
+      const withExtra = await renderer.layout({
+        html: listDocument(3),
+        width: 1200,
+        itemsSelector: '.row',
+        extraSelectors: ['.row', 'h1', '.missing', 'h1'],
+      });
+      expect(withExtra.extraHeights.slice(0, 3)).toEqual([31, 32, 33]);
+      expect(withExtra.extraHeights).toHaveLength(5);
+      expect(withExtra.extraHeights[3]).toBe(withExtra.extraHeights[4]);
     } finally {
       await renderer.close();
     }

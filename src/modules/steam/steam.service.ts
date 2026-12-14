@@ -1,5 +1,4 @@
 import { CurrencyService } from '../currency/currency.service';
-import { describeSteamConversion } from '../conversion/conversion.types';
 import { TtlCache } from '../../shared/utils/ttl-cache.util';
 import {
   BUNDLE_CACHE_TTL_MS,
@@ -405,23 +404,6 @@ export class SteamService {
       );
       return null;
     }
-  }
-
-  public conversionDescription(options: SteamConversionOptions): string {
-    const description = describeSteamConversion({
-      path: options.path,
-      ratesSource: options.ratesSource,
-    });
-    const percent =
-      options.extraPercent > 0
-        ? ` + ${options.extraPercent.toLocaleString('ru-RU', { maximumFractionDigits: 2 })}%`
-        : '';
-    return `цены: ${description}${percent}`;
-  }
-
-  /** Подпись, каким путём считалась конвертация (для футера сообщений) */
-  public conversionNote(options: SteamConversionOptions): string {
-    return `_(${this.conversionDescription(options)})_`;
   }
 
   public formatGameInline(

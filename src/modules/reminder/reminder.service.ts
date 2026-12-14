@@ -421,22 +421,16 @@ export class ReminderService {
       ratesSource: settings.steam.ratesSource,
       extraPercent: settings.steam.extraPercent,
     };
-    // подпись пути — только когда есть что конвертировать
-    const note =
-      info.currency.toUpperCase() === settings.steam.targetCurrency.toUpperCase()
-        ? ''
-        : '\n\n' + this.steamService.conversionNote(options);
-    const message =
-      this.steamService.formatGameMessage(
-        this.steamService.convertEditions(info.editions, options),
-        this.steamService.convertEditions(info.subscriptions, options),
-        info.headerImage,
-        info.gameName,
-        info.hasRussianText,
-        info.releaseDate,
-        info.isComingSoon,
-        info.isGameFree,
-      ) + note;
+    const message = this.steamService.formatGameMessage(
+      this.steamService.convertEditions(info.editions, options),
+      this.steamService.convertEditions(info.subscriptions, options),
+      info.headerImage,
+      info.gameName,
+      info.hasRussianText,
+      info.releaseDate,
+      info.isComingSoon,
+      info.isGameFree,
+    );
     if (!message.trim()) return;
     await this.sendRichWithFallback(chatId, message);
   }

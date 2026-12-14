@@ -237,20 +237,6 @@ describe('convertEditions', () => {
     expect(converted[1].convertedPrice).toBe(0);
   });
 
-  it('процент указывается в подписи пути, а не в цене', () => {
-    const service = createService(vi.fn() as unknown as CurrencyService['convertPrice']);
-
-    expect(service.conversionNote({ ...options, extraPercent: 0 })).toBe(
-      '_(цены: Steam → USD → OpenExchangeRates)_',
-    );
-    expect(service.conversionNote({ ...options, extraPercent: 2.5 })).toBe(
-      '_(цены: Steam → USD → OpenExchangeRates + 2,5%)_',
-    );
-    expect(service.conversionNote({ ...options, path: 'converter', extraPercent: 10 })).toBe(
-      '_(цены: по курсу OpenExchangeRates + 10%)_',
-    );
-  });
-
   it('совпадение валюты региона с целевой: convertedPrice = finalPrice без конвертации и процента', () => {
     const convertPrice = vi.fn();
     const service = createService(convertPrice as unknown as CurrencyService['convertPrice']);

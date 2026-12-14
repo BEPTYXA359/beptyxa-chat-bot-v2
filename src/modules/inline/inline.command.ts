@@ -283,20 +283,15 @@ async function handleSteam(
     };
 
     const gameInfo = await services.steam.getGameInfo(appId, cc);
-    const note =
-      gameInfo.currency.toUpperCase() === settings.steam.targetCurrency.toUpperCase()
-        ? ''
-        : '\n\n' + services.steam.conversionNote(conversionOptions);
-    const msg =
-      services.steam.formatGameInline(
-        services.steam.convertEditions(gameInfo.editions, conversionOptions),
-        services.steam.convertEditions(gameInfo.subscriptions, conversionOptions),
-        gameInfo.gameName,
-        gameInfo.hasRussianText,
-        gameInfo.releaseDate,
-        gameInfo.isComingSoon,
-        gameInfo.isGameFree,
-      ) + note;
+    const msg = services.steam.formatGameInline(
+      services.steam.convertEditions(gameInfo.editions, conversionOptions),
+      services.steam.convertEditions(gameInfo.subscriptions, conversionOptions),
+      gameInfo.gameName,
+      gameInfo.hasRussianText,
+      gameInfo.releaseDate,
+      gameInfo.isComingSoon,
+      gameInfo.isGameFree,
+    );
 
     return [steamArticle(gameInfo.gameName, msg, appId)];
   } catch (error) {

@@ -1,10 +1,6 @@
 import type { ObjectId } from 'mongodb';
 import { z } from 'zod';
-import {
-  ratesSourceSchema,
-  RATES_SOURCE_LABELS,
-  RATES_SOURCE_LABELS_GENITIVE,
-} from '../currency/currency.types';
+import { ratesSourceSchema } from '../currency/currency.types';
 
 /** Формат ответа с ценами Steam */
 export const steamDisplayModeSchema = z.enum(['table', 'image']);
@@ -71,21 +67,6 @@ export const DEFAULT_CONVERSION_SETTINGS: ConversionSettings = {
     extraPercent: 0,
   },
 };
-
-/** Человеческое описание пути конвертации Steam (для подписи в сообщениях и UI) */
-export function describeSteamConversion(steam: {
-  path: SteamConversionPath;
-  ratesSource: ConversionSettings['steam']['ratesSource'];
-}): string {
-  switch (steam.path) {
-    case 'converter':
-      return `по курсу ${RATES_SOURCE_LABELS_GENITIVE[steam.ratesSource]}`;
-    case 'steam':
-      return 'по курсу Steam';
-    case 'usd_bridge':
-      return `Steam → USD → ${RATES_SOURCE_LABELS[steam.ratesSource]}`;
-  }
-}
 
 export interface ConversionSettingsDocument {
   _id?: ObjectId;

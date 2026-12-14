@@ -50,6 +50,28 @@ const fetchImage = async (url: string, signal: AbortSignal): Promise<ImageAsset>
   return { data, mimeType };
 };
 
+/** Первая удачно скачанная картинка из вариантов — от крупных к заведомо существующим */
+const fetchFirst = async (urls: string[], signal: AbortSignal): Promise<ImageAsset> => {
+  let lastError: unknown;
+  for (const url of urls) {
+    try {
+      return await fetchImage(url, signal);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError;
+};
+
+/**
+ * header_2x — HD-вариант header.jpg из appdetails (920×430 вместо 460×215),
+ * лежит по тому же пути; undefined — у URL неожиданный формат, пробовать нечего
+ */
+const toHeader2xUrl = (headerUrl: string): string | undefined =>
+  /header\.jpg(?:\?.*)?$/i.test(headerUrl)
+    ? headerUrl.replace(/header\.jpg/i, 'header_2x.jpg')
+    : undefined;
+
 /** Обложка для Steam-карточки: крупная из библиотеки Steam, если она есть, иначе header из appdetails */
 export class SteamHeroService {
   private readonly heroes = new TtlCache<SteamHeroImage>(HERO_CACHE_TTL_MS, HERO_CACHE_MAX_ENTRIES);
@@ -76,16 +98,20 @@ export class SteamHeroService {
       const assetsUrl = STEAM_ASSETS_URL_REGEX.exec(headerUrl)?.[1];
       if (assetsUrl) {
         try {
+          // library_hero — уже самый крупный ассет библиотеки, 2x-варианта у него нет
           const [background, logo] = await Promise.all([
             fetchImage(`${assetsUrl}/library_hero.jpg`, signal),
-            fetchImage(`${assetsUrl}/logo.png`, signal),
+            fetchFirst([`${assetsUrl}/logo2x.png`, `${assetsUrl}/logo.png`], signal),
           ]);
           return { background, logo };
         } catch (error) {
           logger.warn({ err: error, headerUrl }, 'Нет крупной обложки из библиотеки Steam');
         }
       }
-      return await fetchImage(headerUrl, signal);
+      const header2xUrl = toHeader2xUrl(headerUrl);
+      return await (header2xUrl
+        ? fetchFirst([header2xUrl, headerUrl], signal)
+        : fetchImage(headerUrl, signal));
     } catch (error) {
       logger.warn({ err: error, url: headerUrl }, 'Не удалось загрузить обложку Steam-карточки');
       return undefined;

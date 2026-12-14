@@ -2,17 +2,30 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { CurrencyService } from '../currency/currency.service';
 import { HtmlImageRenderer } from '../../shared/image-renderer/html-image.renderer';
 import { SteamCardService, type SteamCardInput } from './steam-card.service';
+import { CARD_WIDTH_SPLIT } from './steam-card.template';
 import { SteamService } from './steam.service';
 import type { ConvertedEdition, SteamConversionOptions } from './steam.types';
 
-/** Реальный рендер в Chromium: проверяем, что карточка укладывается в лимиты фото Telegram */
+/** Реальный рендер в Chromium: проверяем раскладку колонок и лимиты фото Telegram */
 describe('SteamCardService — реальный рендер', () => {
   const renderer = new HtmlImageRenderer(0);
   const steam = new SteamService({
     convertPrice: (amount: number) => amount * 0.19,
   } as unknown as CurrencyService);
+  /** HTML последней отрисованной карточки — по нему проверяем, как легли колонки */
+  const rendered: string[] = [];
   // обложку не грузим: плейсхолдер занимает столько же места по высоте
-  const service = new SteamCardService(renderer, steam, { get: async () => undefined });
+  const service = new SteamCardService(
+    {
+      render: (call) => {
+        rendered.push(call.html);
+        return renderer.render(call);
+      },
+      layout: (call) => renderer.layout(call),
+    },
+    steam,
+    { get: async () => undefined },
+  );
 
   afterAll(async () => {
     await renderer.close();
@@ -90,43 +103,69 @@ describe('SteamCardService — реальный рендер', () => {
     width: png.readUInt32BE(16),
     height: png.readUInt32BE(20),
   });
+  const longSide = (png: Buffer): number => Math.max(pngSize(png).width, pngSize(png).height);
+  /** Telegram хранит фото не крупнее 2560 px по длинной стороне */
+  const TELEGRAM_PHOTO_MAX_DIMENSION = 2560;
 
-  it('карточка без DLC рендерится карточкой 1200 px шириной', async () => {
+  /** Естественные высоты колонок в последней отрисованной карточке — без растяжки друг до друга */
+  const naturalColumns = async () => {
+    const html = rendered.at(-1) ?? '';
+    const { extraHeights, itemHeights } = await renderer.layout({
+      html: html.replace('class="card"', 'class="card measure"'),
+      width: CARD_WIDTH_SPLIT,
+      itemsSelector: '.dlc-main .price-row',
+      extraSelectors: ['.col-main', '.dlc-main'],
+    });
+    return { left: extraHeights[0] ?? 0, main: extraHeights[1] ?? 0, mainRowHeights: itemHeights };
+  };
+
+  it('карточка без DLC — в одну колонку, PNG с длинной стороной ровно в предел Telegram', async () => {
     const { image, dlcHiddenCount } = await service.render(card([]));
-    const size = pngSize(image);
 
-    expect(size.width).toBe(1200);
-    expect(size.height).toBeGreaterThan(500);
     expect(dlcHiddenCount).toBe(0);
+    expect(rendered.at(-1)).not.toContain('class="split narrow"');
+    expect(longSide(image)).toBeGreaterThanOrEqual(TELEGRAM_PHOTO_MAX_DIMENSION - 3);
+    expect(longSide(image)).toBeLessThanOrEqual(TELEGRAM_PHOTO_MAX_DIMENSION + 1);
   });
 
-  it('восемьдесят DLC помещаются на карточку целиком', async () => {
+  it('короткий список DLC целиком стоит в колонке справа от игры', async () => {
+    const { image, dlcHiddenCount } = await service.render(card(dlc(3)));
+    const size = pngSize(image);
+
+    expect(dlcHiddenCount).toBe(0);
+    expect(rendered.at(-1)).toContain('class="split narrow"');
+    expect(rendered.at(-1)).not.toContain('dlc-band');
+    // карточка шире, чем высока: длинная сторона PNG — ширина, ровно в пределе Telegram
+    expect(size.width).toBeGreaterThanOrEqual(TELEGRAM_PHOTO_MAX_DIMENSION - 3);
+    expect(size.width).toBeLessThanOrEqual(TELEGRAM_PHOTO_MAX_DIMENSION + 1);
+    expect(size.height).toBeLessThan(size.width);
+  });
+
+  it('колонка DLC заполняется ровно до низа левой колонки, остальное — в продолжение под ними', async () => {
     const { image, dlcHiddenCount } = await service.render(card(dlc(80)));
     const size = pngSize(image);
+    const { left, main, mainRowHeights } = await naturalColumns();
 
-    expect(dlcHiddenCount).toBe(0);
-    expect(size.width + size.height).toBeLessThanOrEqual(10_000);
-    expect(size.height).toBeGreaterThan(7_000);
-  });
-
-  it('из длинного списка DLC на карточке остаётся столько, чтобы влезть в лимит фото Telegram', async () => {
-    const { image, dlcHiddenCount } = await service.render(card(dlc(130)));
-    const size = pngSize(image);
-
-    // Telegram отклоняет фото с шириной + высотой больше 10000
-    expect(size.width + size.height).toBeLessThanOrEqual(10_000);
-    // запас не съеден целиком: карточка заполнена почти до предела
-    expect(size.height).toBeGreaterThan(8_000);
+    expect(rendered.at(-1)).toContain('dlc-band');
+    // в правой колонке не больше, чем до низа левой, и свободно меньше одной строки
+    expect(main).toBeLessThanOrEqual(left);
+    expect(left - main).toBeLessThan(Math.max(...mainRowHeights));
+    // остальное не влезло — таблицей следом
     expect(dlcHiddenCount).toBeGreaterThan(0);
-    expect(dlcHiddenCount).toBeLessThan(130);
+    expect(dlcHiddenCount).toBeLessThan(80);
+    // карточка заполнена до предела высоты, но не выше
+    expect(pngSize(image).height).toBeGreaterThanOrEqual(TELEGRAM_PHOTO_MAX_DIMENSION - 3);
+    expect(pngSize(image).height).toBeLessThanOrEqual(TELEGRAM_PHOTO_MAX_DIMENSION + 1);
+    expect(size.height).toBeGreaterThan(size.width);
   });
 
   it('даже очень длинный список не раздувает карточку', async () => {
     const { image, dlcHiddenCount } = await service.render(card(dlc(600)));
-    const size = pngSize(image);
 
+    expect(longSide(image)).toBeLessThanOrEqual(TELEGRAM_PHOTO_MAX_DIMENSION + 1);
+    const size = pngSize(image);
     expect(size.width + size.height).toBeLessThanOrEqual(10_000);
-    // измеряются только первые 200 строк — показано заведомо меньше, хвост посчитан по всему списку
+    // измеряются только первые 200 позиций — показано заведомо меньше, хвост посчитан по всему списку
     const shownCount = 600 - dlcHiddenCount;
     expect(shownCount).toBeGreaterThan(0);
     expect(shownCount).toBeLessThan(200);

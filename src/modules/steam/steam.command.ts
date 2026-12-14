@@ -43,16 +43,6 @@ const getConversionContext = async (ctx: BotContext): Promise<SteamConversionCon
   };
 };
 
-/** Футер с путём конвертации — только если конвертировать вообще есть во что */
-const conversionNote = (
-  steam: SteamService,
-  regionCurrency: string,
-  options: SteamConversionOptions,
-): string =>
-  regionCurrency.toUpperCase() === options.targetCurrency.toUpperCase()
-    ? ''
-    : '\n\n' + steam.conversionNote(options);
-
 const rowHasCallbackData = (row: KeyboardRow, callbackData: string): boolean =>
   row.some((button) => 'callback_data' in button && button.callback_data === callbackData);
 
@@ -125,7 +115,6 @@ export const setupSteamCommands = (
           const convertedBundles = steam.convertEditions(bundles, options);
           const bundlesSection =
             convertedBundles.length > 0 ? steam.formatBundlesTable(convertedBundles) : '';
-          const note = conversionNote(steam, info.currency, options);
           const message =
             steam.formatGameMessage(
               editions,
@@ -136,9 +125,7 @@ export const setupSteamCommands = (
               info.releaseDate,
               info.isComingSoon,
               info.isGameFree,
-            ) +
-            bundlesSection +
-            note;
+            ) + bundlesSection;
 
           if (!message.trim()) {
             await ctx.reply('Информация о ценах не найдена.', {
@@ -276,9 +263,8 @@ export const setupSteamCommands = (
           bundles.length > 0
             ? steam.formatBundlesTable(steam.convertEditions(bundles, options))
             : '';
-        const note = conversionNote(steam, info.currency, options);
         await ctx.editMessageText(
-          { markdown: mainMessage + bundlesSection + note },
+          { markdown: mainMessage + bundlesSection },
           { reply_markup: finalKeyboard },
         );
       };

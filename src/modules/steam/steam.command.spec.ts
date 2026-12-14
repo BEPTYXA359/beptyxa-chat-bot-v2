@@ -59,7 +59,6 @@ const createHarness = (displayMode: 'table' | 'image' = 'table') => {
     formatGameMessage: vi.fn(
       (editions: Array<{ name: string }>) => `message:${editions[0]?.name ?? 'empty'}`,
     ),
-    conversionNote: vi.fn().mockReturnValue('conversion-note'),
     parseReleaseDateParts: vi.fn(),
   };
   const conversion = {
@@ -161,10 +160,10 @@ describe('Steam links handler', () => {
     expect(harness.steam.getGameInfo.mock.calls.map(([appId]) => appId)).toEqual(['100', '200']);
     expect(harness.replyWithRichMessage).toHaveBeenCalledTimes(2);
     expect(harness.replyWithRichMessage.mock.calls[0][0]).toEqual({
-      markdown: 'message:Game 100\n\nconversion-note',
+      markdown: 'message:Game 100',
     });
     expect(harness.replyWithRichMessage.mock.calls[1][0]).toEqual({
-      markdown: 'message:Game 200\n\nconversion-note',
+      markdown: 'message:Game 200',
     });
     expect(harness.conversion.getSettings).toHaveBeenCalledTimes(1);
   });
@@ -195,7 +194,7 @@ describe('Steam links handler', () => {
     expect(harness.reply).toHaveBeenCalledTimes(1);
     expect(harness.replyWithRichMessage).toHaveBeenCalledTimes(1);
     expect(harness.replyWithRichMessage.mock.calls[0][0]).toEqual({
-      markdown: 'message:Game 200\n\nconversion-note',
+      markdown: 'message:Game 200',
     });
   });
 
@@ -289,7 +288,7 @@ describe('Steam links handler', () => {
 
     expect(harness.replyWithRichMessage).toHaveBeenCalledTimes(2);
     const [mainMessage, mainOptions] = harness.replyWithRichMessage.mock.calls[0];
-    expect(mainMessage).toEqual({ markdown: 'message:Game 100\n\nconversion-note' });
+    expect(mainMessage).toEqual({ markdown: 'message:Game 100' });
     // кнопка DLC не нужна — страницы DLC уже отправлены
     expect(mainOptions).toEqual(
       expect.objectContaining({ reply_parameters: { message_id: 10 }, reply_markup: undefined }),
@@ -317,7 +316,7 @@ describe('Steam links handler', () => {
     await harness.handler(harness.ctx);
 
     expect(harness.replyWithRichMessage).toHaveBeenCalledWith(
-      { markdown: 'message:Game 100\n\nconversion-note' },
+      { markdown: 'message:Game 100' },
       expect.anything(),
     );
     expect(harness.reply).not.toHaveBeenCalled();

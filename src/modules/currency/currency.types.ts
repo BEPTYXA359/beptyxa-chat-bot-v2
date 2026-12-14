@@ -22,14 +22,6 @@ export const RATES_SOURCE_LABELS: Record<RatesSource, string> = {
   steam: 'Steam',
 };
 
-/** Лейблы в родительном падеже («по курсу …») */
-export const RATES_SOURCE_LABELS_GENITIVE: Record<RatesSource, string> = {
-  openexchangerates: 'OpenExchangeRates',
-  cbrf: 'ЦБ РФ',
-  tbank: 'Т-Банка',
-  steam: 'Steam',
-};
-
 export const ratesSourceSchema = z.enum(CONVERTER_SOURCES);
 
 /** Таблица курсов относительно единой базы (USD): rate[X] = единиц X за 1 базовой */
