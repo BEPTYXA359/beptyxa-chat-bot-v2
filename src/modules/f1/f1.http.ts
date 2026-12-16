@@ -1,9 +1,11 @@
 import type { ZodType } from 'zod';
+import packageInfo from '../../../package.json';
 
-// Jolpica за Cloudflare отдаёт 403 «User agent not allowed» на дефолтный UA Node (undici):
-// https://github.com/jolpica/jolpica-f1/discussions/386
-const F1_USER_AGENT =
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
+// Jolpica за Cloudflare блокирует дефолтные UA (node, python-requests) и требует представляться
+// именем приложения и версией: https://github.com/jolpica/jolpica-f1/discussions/386
+// Браузерным UA маскироваться нельзя: TLS-отпечаток Node — не браузерный, и Cloudflare
+// отвечает челленджем (403, cf-mitigated: challenge) на каждый запрос
+const F1_USER_AGENT = `${packageInfo.name}/${packageInfo.version}`;
 
 interface F1HttpClientOptions {
   fetchImpl?: typeof fetch;
@@ -13,13 +15,23 @@ interface F1HttpClientOptions {
   timeoutMs?: number;
 }
 
-export class F1HttpError extends Error {
+/** Запрос к Jolpica не удался целиком — HTTP-статус или сбой сети; не ошибка данных сессии */
+export class F1UpstreamError extends Error {}
+
+export class F1HttpError extends F1UpstreamError {
   constructor(
     public readonly status: number,
     url: string,
   ) {
     super(`HTTP ${status}: ${url}`);
     this.name = 'F1HttpError';
+  }
+}
+
+export class F1NetworkError extends F1UpstreamError {
+  constructor(url: string, options?: ErrorOptions) {
+    super(`Сеть недоступна: ${url}`, options);
+    this.name = 'F1NetworkError';
   }
 }
 
@@ -57,10 +69,15 @@ export class F1HttpClient {
       if (elapsed < this.minIntervalMs) await this.sleep(this.minIntervalMs - elapsed);
       this.lastRequestAt = this.now();
 
-      const response = await this.fetchImpl(url, {
-        headers: { Accept: 'application/json', 'User-Agent': F1_USER_AGENT },
-        signal: AbortSignal.timeout(this.timeoutMs),
-      });
+      let response: Response;
+      try {
+        response = await this.fetchImpl(url, {
+          headers: { Accept: 'application/json', 'User-Agent': F1_USER_AGENT },
+          signal: AbortSignal.timeout(this.timeoutMs),
+        });
+      } catch (error) {
+        throw new F1NetworkError(url, { cause: error });
+      }
 
       if (response.status === 429 && attempt === 0) {
         const retryAfter = Number(response.headers.get('Retry-After'));

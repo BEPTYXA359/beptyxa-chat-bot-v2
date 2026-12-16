@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { F1HttpClient, F1HttpError } from './f1.http';
+import { F1HttpClient, F1HttpError, F1NetworkError, F1UpstreamError } from './f1.http';
 import { jolpicaCalendarResponseSchema } from './jolpica.provider';
 
 describe('F1HttpClient', () => {
@@ -65,7 +65,7 @@ describe('F1HttpClient', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
-  it('представляется браузерным User-Agent — Jolpica блокирует дефолтный UA Node', async () => {
+  it('представляется честным User-Agent с именем и версией — Jolpica блокирует дефолтные UA', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
     const client = new F1HttpClient({ fetchImpl });
 
@@ -74,7 +74,22 @@ describe('F1HttpClient', () => {
     const [, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
     const headers = init.headers as Record<string, string>;
     expect(headers.Accept).toBe('application/json');
-    expect(headers['User-Agent']).toMatch(/^Mozilla\/5\.0/);
+    // браузерным UA маскироваться нельзя: Cloudflare челленджит его вместе с TLS-отпечатком Node
+    expect(headers['User-Agent']).toMatch(/^beptyxa-chat-bot-v2\/\d+\.\d+\.\d+$/);
+  });
+
+  it('оборачивает сетевой сбой и таймаут в F1UpstreamError с исходной причиной', async () => {
+    const cause = new TypeError('fetch failed');
+    const client = new F1HttpClient({ fetchImpl: vi.fn().mockRejectedValue(cause) });
+
+    const error = await client
+      .request('https://example.test', z.object({}))
+      .catch((value: unknown) => value);
+
+    expect(error).toBeInstanceOf(F1NetworkError);
+    expect(error).toBeInstanceOf(F1UpstreamError);
+    expect(error).not.toBeInstanceOf(F1HttpError);
+    expect((error as F1NetworkError).cause).toBe(cause);
   });
 
   it('не маскирует 500 как отсутствие результата', async () => {

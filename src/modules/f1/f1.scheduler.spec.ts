@@ -4,6 +4,7 @@ import type { Bot } from 'grammy';
 import type { F1Repository } from './f1.repository';
 import type { F1SubscribersRepository } from './f1-subscribers.repository';
 import { F1StandingsNotReadyError, type F1Service } from './f1.service';
+import { F1HttpError } from './f1.http';
 import { F1Scheduler, f1DeliveryBackoff } from './f1.scheduler';
 import type {
   F1Calendar,
@@ -12,6 +13,7 @@ import type {
   F1SubscriberDocument,
 } from './f1.types';
 import type { BotContext } from '../../bot/bot.types';
+import { logger } from '../../shared/logger';
 
 vi.mock('../../shared/logger', () => ({ logger: { warn: vi.fn(), info: vi.fn() } }));
 
@@ -50,6 +52,24 @@ const subscriber = (chatId: number, reminders: number[] = [30]): F1SubscriberDoc
   fullProtocols: false,
   reminders,
   updatedAt: new Date(),
+});
+// три гонки, каждая закончилась раньше catch-up-окна: протоколы греем, не поллим
+const OLD_SESSIONS_NOW = new Date('2026-03-05T18:00:00Z');
+const oldRacesCalendar = (): F1Calendar => ({
+  season: 2026,
+  rounds: [1, 2, 3].map((round) => ({
+    ...calendar.rounds[0],
+    round,
+    sessions: [
+      {
+        ...race,
+        id: `2026:${round}:race`,
+        round,
+        startsAt: `2026-03-0${round}T15:00:00.000Z`,
+        expectedEnd: `2026-03-0${round}T17:00:00.000Z`,
+      },
+    ],
+  })),
 });
 const published: F1SessionResult = {
   session: race,
@@ -266,6 +286,32 @@ describe('F1Scheduler.reconcile', () => {
     expect(service.getSessionResult).toHaveBeenCalledTimes(1);
     expect(service.getSessionResult).toHaveBeenCalledWith(race);
     expect(created.filter((job) => job.name === JOB_POLL)).toHaveLength(0);
+  });
+
+  it('прерывает прогрев после сбоя источника — один WARN на весь старт', async () => {
+    const { scheduler, service } = createScheduler(OLD_SESSIONS_NOW, oldRacesCalendar());
+    service.getSessionResult.mockRejectedValue(new F1HttpError(403, 'https://api.jolpi.ca'));
+    vi.mocked(logger.warn).mockClear();
+
+    await scheduler.reconcile();
+
+    // 403/429/сеть повторятся на каждой следующей сессии — дальше прогрев не идёт
+    expect(service.getSessionResult).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(logger.warn)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(logger.warn).mock.calls[0][1]).toContain('Jolpica недоступен');
+  });
+
+  it('прогревает остальные сессии после ошибки данных конкретной сессии', async () => {
+    const { scheduler, service } = createScheduler(OLD_SESSIONS_NOW, oldRacesCalendar());
+    service.getSessionResult.mockRejectedValueOnce(new Error('битый протокол'));
+    vi.mocked(logger.warn).mockClear();
+
+    await scheduler.reconcile();
+
+    // источник доступен — сбой одной сессии не должен мешать прогреть остальные
+    expect(service.getSessionResult).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(logger.warn)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(logger.warn).mock.calls[0][1]).toBe('Не удалось прогреть протокол Ф1');
   });
 
   it('пересоздаёт опрос, если прошлый poll-джоб мёртв', async () => {

@@ -3,6 +3,7 @@ import type { Bot } from 'grammy';
 import type { BotContext } from '../../bot/bot.types';
 import { logger } from '../../shared/logger';
 import { formatReminder, formatSessionMessage, sendF1RichWithFallback } from './f1.formatter';
+import { F1UpstreamError } from './f1.http';
 import type { F1Repository } from './f1.repository';
 import { F1StandingsNotReadyError, POINTS_SESSION_KINDS, type F1Service } from './f1.service';
 import type { F1SubscribersRepository } from './f1-subscribers.repository';
@@ -138,6 +139,7 @@ export class F1Scheduler {
       (job) => job.nextRunAt != null,
     );
     const wantedPollIds = new Set<string>();
+    let upstreamFailed = false;
     for (const session of this.sessions(calendar)) {
       if (!this.hasResultSource(session)) continue;
       const sessionEnd = Date.parse(session.expectedEnd);
@@ -146,11 +148,19 @@ export class F1Scheduler {
       if (!inCatchUpWindow) {
         // протоколы неизменяемы: сессия завершилась давно, но кэша нет — прогреваем,
         // чтобы первый запрос обзора не ждал цепочки запросов к Jolpica за каждый этап
-        if (sessionEnd < now) {
+        if (sessionEnd < now && !upstreamFailed) {
           try {
             await this.service.getSessionResult(session);
           } catch (error) {
-            logger.warn({ err: error, sessionId: session.id }, 'Не удалось прогреть протокол Ф1');
+            // сбой источника (403/429/сеть) повторится и на остальных сессиях: дальше прогрев
+            // пропускаем — не жжём лимит Jolpica и не засоряем лог, повторит следующий reconcile
+            upstreamFailed = error instanceof F1UpstreamError;
+            logger.warn(
+              { err: error, sessionId: session.id },
+              upstreamFailed
+                ? 'Jolpica недоступен: прогрев протоколов Ф1 прерван, повтор в следующем reconcile'
+                : 'Не удалось прогреть протокол Ф1',
+            );
           }
         }
         continue;
