@@ -5,6 +5,7 @@ import { isLayeredHeroImage } from './steam-hero.service';
 import type { ImageAsset } from '../../shared/image-renderer/image-renderer.types';
 import type { ConvertedEdition } from './steam.types';
 import { pluralRu } from '../../shared/utils/text.util';
+import { escapeHtml } from '../../shared/utils/html.util';
 
 /**
  * Ширина карточки в CSS-пикселях — зависит от раскладки. Готовая картинка умещается по ширине
@@ -21,9 +22,6 @@ export const CARD_WIDTH_SPLIT = 2000;
 
 export const cardWidth = (hasDlc: boolean): number =>
   hasDlc ? CARD_WIDTH_SPLIT : CARD_WIDTH_SINGLE;
-
-const escapeHtml = (value: string): string =>
-  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const assetDataUrl = (asset: ImageAsset): string =>
   `data:${asset.mimeType};base64,${asset.data.toString('base64')}`;

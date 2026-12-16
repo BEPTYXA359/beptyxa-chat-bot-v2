@@ -32,6 +32,9 @@ import { ReminderService } from './modules/reminder/reminder.service';
 
 import { CarPlateRepository } from './modules/car-plate/car-plate.repository';
 import { CarPlateService } from './modules/car-plate/car-plate.service';
+import { CarPlateCardService } from './modules/car-plate/car-plate-card.service';
+import { setupCarPlateCommands } from './modules/car-plate/car-plate.command';
+import { BOT_COMMANDS } from './bot/bot.commands';
 
 import { SubscriptionRepository } from './modules/subscription/subscription.repository';
 import { SubscriptionSettingsRepository } from './modules/subscription/subscription-settings.repository';
@@ -113,6 +116,7 @@ async function bootstrap() {
     const carPlateRepository = new CarPlateRepository(db);
     await carPlateRepository.ensureIndexes();
     const carPlateService = new CarPlateService(carPlateRepository);
+    const carPlateCardService = new CarPlateCardService(imageRenderer);
 
     const subscriptionRepository = new SubscriptionRepository(db);
     const subscriptionSettingsRepository = new SubscriptionSettingsRepository(db);
@@ -169,6 +173,8 @@ async function bootstrap() {
       await next();
     });
 
+    // до catch-all чата: тот первым делает случайную выборку Балабола на каждое текстовое сообщение
+    setupCarPlateCommands(bot, carPlateService, carPlateCardService);
     setupSteamCommands(bot, reminderService, steamCardService);
     setupChatCommands(bot);
     setupSubscriptionCallbacks(bot, subscriptionService);
@@ -185,6 +191,12 @@ async function bootstrap() {
 
     await bot.init();
     logger.info(`Бот @${bot.botInfo.username} успешно запущен!`);
+
+    try {
+      await bot.api.setMyCommands(BOT_COMMANDS);
+    } catch (error) {
+      logger.warn({ err: error }, 'Не удалось зарегистрировать меню команд бота');
+    }
 
     // Параллельная обработка апдейтов: долгие LLM-стримы и запросы к Steam
     // не задерживают апдейты других пользователей

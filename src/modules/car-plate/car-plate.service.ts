@@ -1,9 +1,32 @@
 import { MongoServerError, ObjectId } from 'mongodb';
 import { CarPlateRepository } from './car-plate.repository';
-import { CarPlateDocument, CreateCarPlateDto } from './car-plate.types';
+import { CarPlateDocument, CreateCarPlateDto, normalizePlate } from './car-plate.types';
 import { TelegramUser } from '../../shared/types/telegram.types';
 
 const DUPLICATE_KEY_ERROR_CODE = 11000;
+
+export interface CarPlateSearchResult {
+  /** Номера, подходящие под запрос; все номера чата, если запрос пуст */
+  plates: CarPlateDocument[];
+  /** Сколько всего номеров в чате — ноль означает, что искать было негде */
+  total: number;
+}
+
+/** Поиск как в Mini App: номер содержит нормализованный запрос или имя содержит запрос без учёта регистра */
+export const filterPlates = (plates: CarPlateDocument[], rawQuery: string): CarPlateDocument[] => {
+  const trimmed = rawQuery.trim();
+  if (!trimmed) return plates;
+
+  const normalizedQuery = normalizePlate(trimmed);
+  const lowerQuery = trimmed.toLowerCase();
+  // запрос из одних разделителей («…») нормализуется в пустую строку, а та содержится в любом номере
+  const matchesPlate = normalizedQuery.length > 0;
+  return plates.filter(
+    (plate) =>
+      (matchesPlate && plate.plate.includes(normalizedQuery)) ||
+      plate.name.toLowerCase().includes(lowerQuery),
+  );
+};
 
 export class CarPlateNotFoundError extends Error {
   constructor() {
@@ -24,6 +47,12 @@ export class CarPlateService {
 
   public async getPlates(chatId: number): Promise<CarPlateDocument[]> {
     return this.repository.getByChat(chatId);
+  }
+
+  /** Пустой запрос — все номера чата */
+  public async searchPlates(chatId: number, rawQuery: string): Promise<CarPlateSearchResult> {
+    const plates = await this.repository.getByChat(chatId);
+    return { plates: filterPlates(plates, rawQuery), total: plates.length };
   }
 
   public async createPlate(

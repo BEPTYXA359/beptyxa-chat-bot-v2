@@ -5,6 +5,10 @@ import type { SteamHeroImage, SteamHeroService } from './steam-hero.service';
 import type { SteamService } from './steam.service';
 import type { ConvertedEdition, SteamConversionOptions } from './steam.types';
 import { buildSteamCardHtml, cardWidth } from './steam-card.template';
+import {
+  renderScale,
+  TELEGRAM_PHOTO_MAX_DIMENSION,
+} from '../../shared/image-renderer/telegram-photo.util';
 
 type GameInfo = Awaited<ReturnType<SteamService['getGameInfo']>>;
 
@@ -42,7 +46,6 @@ export type SteamCardHtmlInput = Omit<SteamCardInput, 'dlc'> & {
  * у невысокой карточки это ширина, у высокой — высота. Выше 2560 карточку не собираем —
  * масштаб упал бы ниже 1x, карточка теряла бы резкость без пользы.
  */
-const TELEGRAM_PHOTO_MAX_DIMENSION = 2560;
 const CARD_TARGET_HEIGHT = TELEGRAM_PHOTO_MAX_DIMENSION;
 /** Лимит Telegram на фото 10 МБ; с запасом — перерендер в 1x, если PNG подошёл близко */
 const RENDER_MAX_BYTES = 9 * 1024 * 1024;
@@ -107,16 +110,6 @@ const countUpTo = (heightFor: (count: number) => number, limit: number, max: num
 const splitBand = (rows: ConvertedEdition[], count: number): CardLayout['dlcBand'] => {
   const half = Math.ceil(count / 2);
   return { left: rows.slice(0, half), right: rows.slice(half, count) };
-};
-
-/**
- * Масштаб, при котором длинная сторона PNG — ровно предел Telegram; у невысокой
- * карточки длинная сторона — ширина. Карточку выше предела Telegram ужмёт и так — её считаем в 1x
- */
-const renderScale = (height: number, width: number): number => {
-  const longSide = Math.max(width, Math.floor(height));
-  if (longSide > TELEGRAM_PHOTO_MAX_DIMENSION) return 1;
-  return Math.min(2, (TELEGRAM_PHOTO_MAX_DIMENSION - 1) / longSide);
 };
 
 /** Ширина следует раскладке: карточка с колонкой DLC широкая, без неё — узкая */

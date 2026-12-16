@@ -28,6 +28,14 @@ export const normalizePlate = (raw: string): string =>
     .replace(/[\s.-]/g, '')
     .replace(/[ABEKMHOPTCYX]/g, (char) => LATIN_TO_CYRILLIC[char] ?? char);
 
+const CYRILLIC_TO_LATIN: Record<string, string> = Object.fromEntries(
+  Object.entries(LATIN_TO_CYRILLIC).map(([latin, cyrillic]) => [cyrillic, latin]),
+);
+
+/** Номер для показа: кириллица-двойник → латиница, как на настоящей табличке и в глифах шрифта */
+export const toDisplayLatin = (text: string): string =>
+  text.replace(new RegExp(`[${RU_PLATE_LETTERS}]`, 'g'), (char) => CYRILLIC_TO_LATIN[char] ?? char);
+
 export const createCarPlateSchema = z.object({
   plate: z
     .string()
