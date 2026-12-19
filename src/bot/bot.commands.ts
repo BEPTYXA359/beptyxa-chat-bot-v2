@@ -6,4 +6,5 @@ export const BOT_COMMANDS: BotCommand[] = [
   { command: 'help', description: 'Чем я могу помочь' },
   { command: 'app', description: 'Открыть Mini App' },
   { command: 'plates', description: 'Номера машин: номер или имя владельца' },
+  { command: 'fuel', description: 'Цены на топливо' },
 ];

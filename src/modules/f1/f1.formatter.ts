@@ -1,4 +1,3 @@
-import { GrammyError, type Api } from 'grammy';
 import { formatPointsDelta, formatPositionDelta, getRaceNameRu } from './f1.names';
 import type {
   F1ResultEntry,
@@ -156,20 +155,4 @@ export function formatReminder(session: F1SessionSchedule, minutes: number): str
     hourCycle: 'h23',
   }).format(new Date(session.startsAt));
   return `${session.label} через ${minutes} ${minutesLabel(minutes)}\nСтарт: ${date} МСК`;
-}
-
-export async function sendF1RichWithFallback(
-  api: Pick<Api, 'sendRichMessage' | 'sendMessage'>,
-  chatId: number,
-  message: F1FormattedMessage,
-): Promise<void> {
-  try {
-    await api.sendRichMessage(chatId, { html: message.richHtml });
-    return;
-  } catch (error) {
-    if (!(error instanceof GrammyError && error.error_code === 400)) throw error;
-  }
-  for (const part of message.fallbackHtml) {
-    await api.sendMessage(chatId, part, { parse_mode: 'HTML' });
-  }
 }

@@ -1,6 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { GrammyError, type Api } from 'grammy';
-import { formatReminder, formatSessionMessage, sendF1RichWithFallback } from './f1.formatter';
+import { describe, expect, it } from 'vitest';
+import { formatReminder, formatSessionMessage } from './f1.formatter';
 import type {
   F1ResultEntry,
   F1SessionResult,
@@ -142,48 +141,5 @@ describe('formatReminder', () => {
     expect(formatReminder(result('race', []).session, minutes)).toContain(
       `Гонка через ${minutes} ${word}`,
     );
-  });
-});
-
-describe('sendF1RichWithFallback', () => {
-  const message = { richHtml: '<h1>Заголовок</h1>', fallbackHtml: ['<b>Заголовок</b>'] };
-  const telegramError = (status: number) =>
-    new GrammyError(
-      'error',
-      { ok: false, error_code: status, description: 'error' },
-      'sendRichMessage',
-      {},
-    );
-
-  it('при 400 отправляет все HTML-части', async () => {
-    const api = {
-      sendRichMessage: vi.fn().mockRejectedValue(telegramError(400)),
-      sendMessage: vi.fn().mockResolvedValue({}),
-    };
-    await sendF1RichWithFallback(
-      api as unknown as Pick<Api, 'sendRichMessage' | 'sendMessage'>,
-      123,
-      {
-        richHtml: message.richHtml,
-        fallbackHtml: ['<b>1</b>', '<b>2</b>'],
-      },
-    );
-    expect(api.sendMessage).toHaveBeenCalledTimes(2);
-    expect(api.sendMessage).toHaveBeenCalledWith(123, '<b>1</b>', { parse_mode: 'HTML' });
-  });
-
-  it.each([403, 500])('не делает fallback при Telegram %i', async (status) => {
-    const api = {
-      sendRichMessage: vi.fn().mockRejectedValue(telegramError(status)),
-      sendMessage: vi.fn(),
-    };
-    await expect(
-      sendF1RichWithFallback(
-        api as unknown as Pick<Api, 'sendRichMessage' | 'sendMessage'>,
-        123,
-        message,
-      ),
-    ).rejects.toMatchObject({ error_code: status });
-    expect(api.sendMessage).not.toHaveBeenCalled();
   });
 });

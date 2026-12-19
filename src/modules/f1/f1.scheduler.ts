@@ -2,7 +2,8 @@ import type { Agenda, BackoffContext, Job } from 'agenda';
 import type { Bot } from 'grammy';
 import type { BotContext } from '../../bot/bot.types';
 import { logger } from '../../shared/logger';
-import { formatReminder, formatSessionMessage, sendF1RichWithFallback } from './f1.formatter';
+import { sendRichWithFallback } from '../../shared/utils/rich-message.util';
+import { formatReminder, formatSessionMessage } from './f1.formatter';
 import { F1UpstreamError } from './f1.http';
 import type { F1Repository } from './f1.repository';
 import { F1StandingsNotReadyError, POINTS_SESSION_KINDS, type F1Service } from './f1.service';
@@ -275,7 +276,7 @@ export class F1Scheduler {
     // резервируем до отправки: иначе сбой после успешной отправки продублирует сообщение при ретрае
     await this.repository.markDelivery(sessionId, chatId);
     try {
-      await sendF1RichWithFallback(this.bot.api, chatId, message);
+      await sendRichWithFallback(this.bot.api, chatId, message);
     } catch (error) {
       await this.repository.releaseDelivery(sessionId, chatId).catch((releaseError: unknown) => {
         logger.warn(

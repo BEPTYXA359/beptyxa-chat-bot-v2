@@ -21,6 +21,8 @@ import { LlmUsageService } from '../../modules/llm-usage/llm-usage.service';
 import { F1Service } from '../../modules/f1/f1.service';
 import { F1Scheduler } from '../../modules/f1/f1.scheduler';
 import { f1Routes } from './routes/f1.routes';
+import { FuelService } from '../../modules/fuel/fuel.service';
+import { fuelRoutes } from './routes/fuel.routes';
 
 export class WebServer {
   public readonly app: FastifyInstance;
@@ -33,6 +35,7 @@ export class WebServer {
   private readonly llmUsageService: LlmUsageService;
   private readonly f1Service: F1Service;
   private readonly f1Scheduler: F1Scheduler;
+  private readonly fuelService: FuelService;
 
   constructor(
     chatService: ChatService,
@@ -44,6 +47,7 @@ export class WebServer {
     llmUsageService: LlmUsageService,
     f1Service: F1Service,
     f1Scheduler: F1Scheduler,
+    fuelService: FuelService,
   ) {
     this.chatService = chatService;
     this.reminderService = reminderService;
@@ -54,6 +58,7 @@ export class WebServer {
     this.llmUsageService = llmUsageService;
     this.f1Service = f1Service;
     this.f1Scheduler = f1Scheduler;
+    this.fuelService = fuelService;
     this.app = Fastify({
       logger: true,
       trustProxy: true,
@@ -119,6 +124,11 @@ export class WebServer {
         prefix: '/api/f1',
         f1Service: this.f1Service,
         f1Scheduler: this.f1Scheduler,
+      });
+
+      protectedInstance.register(fuelRoutes, {
+        prefix: '/api/fuel',
+        fuelService: this.fuelService,
       });
     });
   }

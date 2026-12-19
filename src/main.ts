@@ -53,6 +53,12 @@ import { JolpicaProvider } from './modules/f1/jolpica.provider';
 import { F1Service } from './modules/f1/f1.service';
 import { F1Scheduler } from './modules/f1/f1.scheduler';
 
+import { FuelRepository } from './modules/fuel/fuel.repository';
+import { FuelSubscribersRepository } from './modules/fuel/fuel-subscribers.repository';
+import { FuelService } from './modules/fuel/fuel.service';
+import { FuelScheduler } from './modules/fuel/fuel.scheduler';
+import { setupFuelCommands } from './modules/fuel/fuel.command';
+
 async function bootstrap() {
   try {
     logger.info('Инициализация приложения...');
@@ -150,11 +156,23 @@ async function bootstrap() {
       bot,
     );
 
+    const fuelRepository = new FuelRepository(db);
+    const fuelSubscribersRepository = new FuelSubscribersRepository(db);
+    await fuelRepository.ensureIndexes();
+    await fuelSubscribersRepository.ensureIndexes();
+    const fuelService = new FuelService(fuelRepository, fuelSubscribersRepository);
+    const fuelScheduler = new FuelScheduler(agenda, fuelRepository, fuelSubscribersRepository, bot);
+
     await agenda.start();
     try {
       await f1Scheduler.init();
     } catch (error) {
       logger.error({ err: error }, 'Ошибка инициализации планировщика Ф1');
+    }
+    try {
+      await fuelScheduler.init();
+    } catch (error) {
+      logger.error({ err: error }, 'Ошибка инициализации планировщика топлива');
     }
     await reminderService.scheduleSteamCheckJob();
     await reminderService.reconcileJobs();
@@ -175,6 +193,7 @@ async function bootstrap() {
 
     // до catch-all чата: тот первым делает случайную выборку Балабола на каждое текстовое сообщение
     setupCarPlateCommands(bot, carPlateService, carPlateCardService);
+    setupFuelCommands(bot, fuelService);
     setupSteamCommands(bot, reminderService, steamCardService);
     setupChatCommands(bot);
     setupSubscriptionCallbacks(bot, subscriptionService);
@@ -212,6 +231,7 @@ async function bootstrap() {
       llmUsageService,
       f1Service,
       f1Scheduler,
+      fuelService,
     );
     await webServer.init();
     await webServer.start();
