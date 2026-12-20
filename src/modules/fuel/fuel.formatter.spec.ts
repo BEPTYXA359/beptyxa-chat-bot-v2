@@ -152,7 +152,9 @@ describe('formatFuelChanges', () => {
     expect(message.richHtml).toContain('<td>АИ-92 ЭКТО</td>');
     expect(message.richHtml).toContain('<td>69,79</td><td>70,29</td><td><b>+0,50</b></td>');
     expect(message.fallbackHtml[0]).toContain('АИ-92 ЭКТО: 69,79 → 70,29 (+0,50)');
-    expect(message.fallbackHtml[0]).toContain('отключить уведомления — Mini App → Топливо');
+    // подвала с датой и подсказкой больше нет
+    expect(message.richHtml).not.toContain('отключить уведомления');
+    expect(message.fallbackHtml[0]).not.toContain('МСК');
   });
 
   it('называет смешанные изменения изменением, а не ростом', () => {
@@ -161,7 +163,7 @@ describe('formatFuelChanges', () => {
     expect(message.richHtml).toContain('−0,25');
   });
 
-  it('описывает появление, пропажу и смену наличия', () => {
+  it('описывает появление и пропажу цены', () => {
     const message = formatFuelChanges(
       buildFuelPrices(
         snapshot({
@@ -183,16 +185,6 @@ describe('formatFuelChanges', () => {
               newPrice: null,
               delta: null,
             }),
-            change({
-              fuelKey: '95_ecto',
-              label: 'АИ-95 ЭКТО',
-              kind: 'availability_changed',
-              oldPrice: 76.49,
-              newPrice: 76.49,
-              delta: 0,
-              oldAvailability: 'available',
-              newAvailability: 'low',
-            }),
           ],
         }),
         new Map(),
@@ -201,9 +193,55 @@ describe('formatFuelChanges', () => {
     expect(message.richHtml).toContain('Цены на топливо изменились');
     expect(message.richHtml).toContain('<td>—</td><td>103,50</td><td><b>появилось</b></td>');
     expect(message.richHtml).toContain('<td>88,68</td><td>—</td><td><b>пропало</b></td>');
-    expect(message.richHtml).toContain('наличие: в наличии → мало');
     expect(message.fallbackHtml[0]).toContain('АИ-100 ЭКТО: — → 103,50 (появилось)');
     expect(message.fallbackHtml[0]).toContain('ДТ ЭКТО: 88,68 → — (пропало)');
+  });
+
+  it('не уведомляет о смене наличия: мало/в наличии не про цену', () => {
+    const availabilityOnly = buildFuelPrices(
+      snapshot({
+        hasChanges: true,
+        changes: [
+          change({
+            fuelKey: '95_ecto',
+            label: 'АИ-95 ЭКТО',
+            kind: 'availability_changed',
+            oldPrice: 76.49,
+            newPrice: 76.49,
+            delta: 0,
+            oldAvailability: 'available',
+            newAvailability: 'low',
+          }),
+        ],
+      }),
+      new Map(),
+    );
+    expect(formatFuelChanges(availabilityOnly)).toBeNull();
+
+    // ценовое изменение среди наличных всё равно уведомляет, но «наличие» в текст не попадает
+    const mixed = buildFuelPrices(
+      snapshot({
+        hasChanges: true,
+        changes: [
+          change({ fuelKey: '92_ecto', delta: 0.5, label: 'АИ-92 ЭКТО' }),
+          change({
+            fuelKey: '95_ecto',
+            label: 'АИ-95 ЭКТО',
+            kind: 'availability_changed',
+            oldPrice: 76.49,
+            newPrice: 76.49,
+            delta: 0,
+            oldAvailability: 'available',
+            newAvailability: 'low',
+          }),
+        ],
+      }),
+      new Map(),
+    );
+    const message = formatFuelChanges(mixed)!;
+    expect(message.richHtml).toContain('Цены на топливо выросли');
+    expect(message.richHtml).not.toContain('наличие');
+    expect(message.fallbackHtml[0]).not.toContain('наличие');
   });
 
   it('не уведомляет, когда видимых изменений нет', () => {

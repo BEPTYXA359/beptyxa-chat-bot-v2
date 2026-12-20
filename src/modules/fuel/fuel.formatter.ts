@@ -198,14 +198,6 @@ export function formatFuelPrices(prices: FuelPrices): FuelFormattedMessage {
   };
 }
 
-const AVAILABILITY_LABELS: Readonly<Record<string, string>> = {
-  available: 'в наличии',
-  low: 'мало',
-};
-
-const availabilityLabel = (value: string | null | undefined): string =>
-  (value && AVAILABILITY_LABELS[value]) || '—';
-
 /** Было, стало и что именно поменялось */
 const describeChange = (change: FuelChange): { before: string; after: string; delta: string } => {
   switch (change.kind) {
@@ -213,12 +205,6 @@ const describeChange = (change: FuelChange): { before: string; after: string; de
       return { before: '—', after: formatPriceOrDash(change.newPrice), delta: 'появилось' };
     case 'disappeared':
       return { before: formatPriceOrDash(change.oldPrice), after: '—', delta: 'пропало' };
-    case 'availability_changed':
-      return {
-        before: formatPriceOrDash(change.oldPrice),
-        after: formatPriceOrDash(change.newPrice),
-        delta: `наличие: ${availabilityLabel(change.oldAvailability)} → ${availabilityLabel(change.newAvailability)}`,
-      };
     default:
       return {
         before: formatPriceOrDash(change.oldPrice),
@@ -239,18 +225,23 @@ const changeTitle = (changes: FuelChange[]): string => {
   return 'Цены на топливо изменились';
 };
 
-/** Уведомление подписчикам: только то, что изменилось; null — видимых изменений нет */
+/**
+ * Уведомление подписчикам: только то, что изменилось; null — уведомлять не о чем.
+ * Наличие (мало/в наличии) — про конкретную колонку АЗС, интересует только цена:
+ * availability_changed не уведомляет и в таблицы не попадает
+ */
 export function formatFuelChanges(prices: FuelPrices): FuelFormattedMessage | null {
-  if (prices.changes.length === 0) return null;
+  const priceChanges = prices.changes.filter((change) => change.kind !== 'availability_changed');
+  if (priceChanges.length === 0) return null;
 
   const changesByNetwork = new Map<string, FuelChange[]>();
-  for (const change of prices.changes) {
+  for (const change of priceChanges) {
     changesByNetwork.set(change.network, [...(changesByNetwork.get(change.network) ?? []), change]);
   }
   const networkName = (network: string): string =>
     prices.networks.find((item) => item.network === network)?.name ?? network;
 
-  const title = `⛽ ${changeTitle(prices.changes)}`;
+  const title = `⛽ ${changeTitle(priceChanges)}`;
   const richParts = [`<h2>${title}</h2>`];
   const fallbackLines = [`<b>${title}</b>`];
   for (const [network, changes] of changesByNetwork) {
@@ -275,9 +266,6 @@ export function formatFuelChanges(prices: FuelPrices): FuelFormattedMessage | nu
       ),
     );
   }
-  const footer = `${formatFuelDate(prices.fetchedAt)} МСК · отключить уведомления — Mini App → Топливо`;
-  richParts.push(`<p>${footer}</p>`);
-  fallbackLines.push(footer);
 
   return { richHtml: richParts.join(''), fallbackHtml: [fallbackLines.join('\n')] };
 }
