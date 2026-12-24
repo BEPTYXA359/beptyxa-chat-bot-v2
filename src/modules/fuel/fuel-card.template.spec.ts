@@ -55,6 +55,19 @@ describe('карточка актуальных цен', () => {
     expect(html).toContain('19.12');
     expect(html).toContain('₽/л');
     expect(html).toContain('19 декабря, 09:00');
+    expect(html).not.toContain('<h1>');
+    expect(html).not.toContain('Данные сетей АЗС');
+    expect(html).not.toContain('Цены за литр');
+    expect(html).not.toContain('>Актуальная сводка<');
+  });
+
+  it('центрирует логотип плашки, а дату изменения ставит мелким чёрным текстом в правый нижний угол', () => {
+    const html = buildFuelPricesCardHtml(prices());
+
+    expect(html).toContain('text-align: center; text-transform: uppercase;');
+    expect(html).toContain(
+      'justify-self: end; margin: 10px -10px -10px 0; font-size: 11px; line-height: 1.2; color: #000; text-align: right;',
+    );
   });
 
   it('нулевую дельту показывает нейтрально без стрелки снижения', () => {
@@ -99,6 +112,9 @@ describe('карточка изменений', () => {
     const html = buildFuelChangesCardHtml(prices([change({ fuelKey: '92_ecto', delta: 0.5 })]));
 
     expect(html).toContain('data-change-tone="up"');
+    expect(html).toContain('fuel-arrow-icon fuel-arrow-up');
+    expect(html).not.toContain('Внимание');
+    expect(html).not.toContain('Было → стало · изменение цены за литр');
     expect(html).toContain('Цены на топливо выросли');
     expect(html).toContain('АИ-92 ЭКТО');
     expect(html).toContain('69,79');
@@ -118,9 +134,11 @@ describe('карточка изменений', () => {
     );
 
     expect(down).toContain('data-change-tone="down"');
+    expect(down).toContain('fuel-arrow-icon fuel-arrow-down');
     expect(down).toContain('Цены на топливо снизились');
     expect(down).toContain('▼ −0,50');
     expect(mixed).toContain('data-change-tone="mixed"');
+    expect(mixed).toContain('fuel-arrow-icon fuel-arrow-mixed');
     expect(mixed).toContain('Цены на топливо изменились');
   });
 
@@ -139,7 +157,8 @@ describe('карточка изменений', () => {
     expect(html).toContain('data-change-layout="horizontal-panels"');
     expect(html.match(/data-change-network=/g)).toHaveLength(3);
     expect(html.match(/data-change-row=/g)).toHaveLength(6);
-    expect(html.match(/2 позиции/g)).toHaveLength(3);
+    expect(html).not.toContain('позици');
+    expect(html).not.toContain('fuel-change-count');
     expect(html).toContain('fuel-change-brand-name');
     expect(html).toContain('text-transform: uppercase');
     expect(html).toContain('text-box: trim-both cap alphabetic');
