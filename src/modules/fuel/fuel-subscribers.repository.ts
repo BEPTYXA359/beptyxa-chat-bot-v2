@@ -1,5 +1,5 @@
 import type { Collection, Db, ObjectId } from 'mongodb';
-import type { FuelSubscriberDocument } from './fuel.types';
+import type { FuelSubscriberDocument, UpdateFuelSettings } from './fuel.types';
 
 export class FuelSubscribersRepository {
   private readonly collection: Collection<FuelSubscriberDocument>;
@@ -20,18 +20,20 @@ export class FuelSubscribersRepository {
     return this.collection.find({ enabled: true }).toArray();
   }
 
-  /** seenSnapshotId — что чат уже получил; отключённой подписке он не нужен, там храним null */
-  async setEnabled(
+  async upsert(
     chatId: number,
-    enabled: boolean,
-    seenSnapshotId: ObjectId | null,
+    patch: UpdateFuelSettings,
+    seenSnapshotId?: ObjectId | null,
   ): Promise<void> {
+    const set: Record<string, unknown> = { updatedAt: new Date() };
+    for (const key of ['enabled', 'pricesDisplayMode', 'changesDisplayMode'] as const) {
+      if (patch[key] !== undefined) set[key] = patch[key];
+    }
+    if (patch.enabled !== undefined) set.lastSnapshotId = seenSnapshotId ?? null;
+
     await this.collection.updateOne(
       { chatId },
-      {
-        $set: { enabled, lastSnapshotId: seenSnapshotId, updatedAt: new Date() },
-        $setOnInsert: { chatId },
-      },
+      { $set: set, $setOnInsert: { chatId } },
       { upsert: true },
     );
   }

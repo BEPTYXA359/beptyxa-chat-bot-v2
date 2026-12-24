@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { GrammyError } from 'grammy';
+import { GrammyError, InputFile } from 'grammy';
 import { FuelScheduler } from './fuel.scheduler';
 import { change, idA, idB, snapshot } from './fuel.fixtures';
 
@@ -18,16 +18,23 @@ const telegramError = (status: number, description = 'error', method = 'sendRich
 
 const createHarness = (
   latest: unknown,
-  subscribersSpec: Array<{ chatId: number; lastSnapshotId: unknown }>,
+  subscribersSpec: Array<{
+    chatId: number;
+    lastSnapshotId: unknown;
+    changesDisplayMode?: 'table' | 'image';
+  }>,
   sendRichMessage?: ReturnType<typeof vi.fn>,
 ) => {
   const repository = { getLatest: vi.fn().mockResolvedValue(latest) };
   const subscribers = {
-    getEnabled: vi
-      .fn()
-      .mockResolvedValue(
-        subscribersSpec.map((spec) => ({ ...spec, enabled: true, updatedAt: new Date() })),
-      ),
+    getEnabled: vi.fn().mockResolvedValue(
+      subscribersSpec.map((spec) => ({
+        changesDisplayMode: 'table',
+        ...spec,
+        enabled: true,
+        updatedAt: new Date(),
+      })),
+    ),
     markSeen: vi.fn().mockResolvedValue(undefined),
   };
   const agenda = {
@@ -41,19 +48,27 @@ const createHarness = (
   const api = {
     sendRichMessage: sendRichMessage ?? vi.fn().mockResolvedValue({}),
     sendMessage: vi.fn().mockResolvedValue({}),
+    sendPhoto: vi.fn().mockResolvedValue({}),
   };
+  const cardService = { renderChanges: vi.fn().mockResolvedValue(Buffer.from('png')) };
   const scheduler = new FuelScheduler(
     agenda as never,
     repository as never,
     subscribers as never,
     { api } as never,
+    cardService as never,
   );
-  return { scheduler, repository, subscribers, api, agenda };
+  return { scheduler, repository, subscribers, api, agenda, cardService };
 };
 
-const subscriber = (chatId: number, lastSnapshotId: unknown = null) => ({
+const subscriber = (
+  chatId: number,
+  lastSnapshotId: unknown = null,
+  changesDisplayMode: 'table' | 'image' = 'table',
+) => ({
   chatId,
   lastSnapshotId,
+  changesDisplayMode,
 });
 
 describe('check', () => {
@@ -89,6 +104,68 @@ describe('check', () => {
     expect(richMessage.html).toContain('Цены на топливо выросли');
     expect(subscribers.markSeen).toHaveBeenCalledTimes(1);
     expect(subscribers.markSeen).toHaveBeenCalledWith(1, idA);
+  });
+
+  it('отправляет image-подписчику карточку, а table-подписчику таблицу', async () => {
+    const { scheduler, api, cardService } = createHarness(changedSnapshot(), [
+      subscriber(1, null, 'image'),
+      subscriber(2, null, 'table'),
+    ]);
+
+    await scheduler.check();
+
+    expect(cardService.renderChanges).toHaveBeenCalledTimes(1);
+    expect(api.sendPhoto).toHaveBeenCalledTimes(1);
+    expect(api.sendPhoto.mock.calls[0][0]).toBe(1);
+    expect(api.sendPhoto.mock.calls[0][1]).toBeInstanceOf(InputFile);
+    expect(api.sendRichMessage).toHaveBeenCalledTimes(1);
+    expect(api.sendRichMessage.mock.calls[0][0]).toBe(2);
+  });
+
+  it('рендерит одну карточку на снапшот для нескольких image-подписчиков', async () => {
+    const { scheduler, api, cardService } = createHarness(changedSnapshot(), [
+      subscriber(1, null, 'image'),
+      subscriber(2, null, 'image'),
+    ]);
+
+    await scheduler.check();
+
+    expect(cardService.renderChanges).toHaveBeenCalledTimes(1);
+    expect(api.sendPhoto).toHaveBeenCalledTimes(2);
+    expect(api.sendRichMessage).not.toHaveBeenCalled();
+  });
+
+  it('не рендерит карточку, если все подписчики выбрали таблицы', async () => {
+    const { scheduler, cardService } = createHarness(changedSnapshot(), [subscriber(1)]);
+
+    await scheduler.check();
+
+    expect(cardService.renderChanges).not.toHaveBeenCalled();
+  });
+
+  it('при ошибке рендера отправляет image-подписчику текстовый fallback', async () => {
+    const { scheduler, api, cardService } = createHarness(changedSnapshot(), [
+      subscriber(1, null, 'image'),
+    ]);
+    cardService.renderChanges.mockRejectedValue(new Error('Chromium unavailable'));
+
+    await scheduler.check();
+
+    expect(api.sendPhoto).not.toHaveBeenCalled();
+    expect(api.sendRichMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('при сетевой ошибке sendPhoto откатывает снапшот без текстового дубля', async () => {
+    const { scheduler, subscribers, api } = createHarness(changedSnapshot(), [
+      subscriber(1, idB, 'image'),
+    ]);
+    api.sendPhoto.mockRejectedValue(new Error('ECONNRESET'));
+
+    await scheduler.check();
+
+    expect(api.sendRichMessage).not.toHaveBeenCalled();
+    expect(subscribers.markSeen).toHaveBeenNthCalledWith(1, 1, idA);
+    expect(subscribers.markSeen).toHaveBeenNthCalledWith(2, 1, idB);
   });
 
   it('не откатывает резерв при отказе Telegram (чат недоступен насовсем)', async () => {
@@ -170,6 +247,7 @@ describe('check', () => {
       repository as never,
       subscribers as never,
       { api } as never,
+      { renderChanges: vi.fn() } as never,
     );
 
     const first = scheduler.check();

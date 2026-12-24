@@ -40,8 +40,16 @@ const prices = () =>
 const createApp = async (membership: 'member' | 'not_member' = 'member', result?: unknown) => {
   const service = {
     getPrices: vi.fn().mockResolvedValue(result === undefined ? prices() : result),
-    getSettings: vi.fn().mockResolvedValue({ enabled: false }),
-    updateSettings: vi.fn().mockResolvedValue({ enabled: true }),
+    getSettings: vi.fn().mockResolvedValue({
+      enabled: false,
+      pricesDisplayMode: 'table',
+      changesDisplayMode: 'table',
+    }),
+    updateSettings: vi.fn().mockResolvedValue({
+      enabled: true,
+      pricesDisplayMode: 'table',
+      changesDisplayMode: 'image',
+    }),
   };
   const chatService = { checkUserIsMember: vi.fn().mockResolvedValue(membership) };
   const app = Fastify({ logger: false });
@@ -84,16 +92,44 @@ describe('Fuel API', () => {
 
   it('читает и переключает подписку на уведомления', async () => {
     const { app, service } = await createApp();
-    expect((await app.inject(request('/api/fuel/settings/111'))).statusCode).toBe(200);
+    const get = await app.inject(request('/api/fuel/settings/111'));
+    expect(get.statusCode).toBe(200);
+    expect(get.json()).toEqual({
+      enabled: false,
+      pricesDisplayMode: 'table',
+      changesDisplayMode: 'table',
+    });
     const put = await app.inject(request('/api/fuel/settings/111', 'PUT', { enabled: true }));
     expect(put.statusCode).toBe(200);
-    expect(put.json()).toEqual({ enabled: true });
+    expect(put.json()).toEqual({
+      enabled: true,
+      pricesDisplayMode: 'table',
+      changesDisplayMode: 'image',
+    });
     expect(service.updateSettings).toHaveBeenCalledWith(111, { enabled: true });
   });
 
-  it('возвращает 400 для некорректного body', async () => {
+  it.each([{ pricesDisplayMode: 'image' }, { changesDisplayMode: 'image' }])(
+    'независимо сохраняет формат %j',
+    async (patch) => {
+      const { app, service } = await createApp();
+
+      const response = await app.inject(request('/api/fuel/settings/111', 'PUT', patch));
+
+      expect(response.statusCode).toBe(200);
+      expect(service.updateSettings).toHaveBeenCalledWith(111, patch);
+    },
+  );
+
+  it.each([
+    { enabled: 'да' },
+    { pricesDisplayMode: 'картинка' },
+    { changesDisplayMode: 'картинка' },
+    {},
+    { unknownField: true },
+  ])('возвращает 400 для некорректного body %j', async (patch) => {
     const { app, service } = await createApp();
-    const response = await app.inject(request('/api/fuel/settings/111', 'PUT', { enabled: 'да' }));
+    const response = await app.inject(request('/api/fuel/settings/111', 'PUT', patch));
     expect(response.statusCode).toBe(400);
     expect(response.json()).toHaveProperty('details');
     expect(service.updateSettings).not.toHaveBeenCalled();

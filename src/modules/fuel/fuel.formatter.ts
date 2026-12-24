@@ -10,13 +10,13 @@ const escapeHtml = (value: string): string =>
   value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
 /** 70.29 → «70,29»: без Intl, чтобы вид не зависел от локали сборки */
-const formatPrice = (value: number): string => value.toFixed(2).replace('.', ',');
+export const formatPrice = (value: number): string => value.toFixed(2).replace('.', ',');
 
 const formatPriceOrDash = (value: number | null | undefined): string =>
   value == null ? '—' : formatPrice(value);
 
 /** +0,50 / −0,25 */
-const formatDelta = (delta: number): string =>
+export const formatDelta = (delta: number): string =>
   `${delta > 0 ? '+' : delta < 0 ? '−' : ''}${formatPrice(Math.abs(delta))}`;
 
 const MONTHS = [
@@ -42,7 +42,7 @@ export const formatFuelDate = (date: Date): string => {
 };
 
 /** 19.12 — дата последнего изменения цены сети, по Москве */
-const formatDeltaDate = (date: Date): string => {
+export const formatDeltaDate = (date: Date): string => {
   const parts = getTzParts(date, MSK_TIMEZONE);
   return `${String(parts.d).padStart(2, '0')}.${String(parts.m).padStart(2, '0')}`;
 };
@@ -199,7 +199,9 @@ export function formatFuelPrices(prices: FuelPrices): FuelFormattedMessage {
 }
 
 /** Было, стало и что именно поменялось */
-const describeChange = (change: FuelChange): { before: string; after: string; delta: string } => {
+export const describeChange = (
+  change: FuelChange,
+): { before: string; after: string; delta: string } => {
   switch (change.kind) {
     case 'appeared':
       return { before: '—', after: formatPriceOrDash(change.newPrice), delta: 'появилось' };
@@ -214,7 +216,7 @@ const describeChange = (change: FuelChange): { before: string; after: string; de
   }
 };
 
-const changeTitle = (changes: FuelChange[]): string => {
+export const changeTitle = (changes: FuelChange[]): string => {
   const priceDeltas = changes.flatMap((change) =>
     change.kind === 'price_changed' && change.delta != null ? [change.delta] : [],
   );

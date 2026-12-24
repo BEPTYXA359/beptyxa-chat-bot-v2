@@ -50,15 +50,26 @@ export const fuelLatestSchema = z.object({
 /** Документ fuelSnapshots: для истории изменения цен нужны только время и дельты */
 export const fuelHistorySchema = fuelLatestSchema.pick({ fetchedAt: true, changes: true });
 
+export const fuelDisplayModeSchema = z.enum(['table', 'image']);
+
 export const fuelSettingsSchema = z.object({
   enabled: z.boolean().default(false),
+  pricesDisplayMode: fuelDisplayModeSchema.default('table'),
+  changesDisplayMode: fuelDisplayModeSchema.default('table'),
 });
 
-export const updateFuelSettingsSchema = z.object({
-  enabled: z.boolean(),
-});
+export const updateFuelSettingsSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    pricesDisplayMode: fuelDisplayModeSchema.optional(),
+    changesDisplayMode: fuelDisplayModeSchema.optional(),
+  })
+  .refine((patch) => Object.values(patch).some((value) => value !== undefined), {
+    message: 'Укажите хотя бы одну настройку',
+  });
 
 export type FuelAvailability = z.infer<typeof availabilitySchema>;
+export type FuelDisplayMode = z.infer<typeof fuelDisplayModeSchema>;
 export type FuelChangeKind = z.infer<typeof changeSchema>['kind'];
 export type FuelResolvedPrice = z.infer<typeof resolvedPriceSchema>;
 export type FuelChange = z.infer<typeof changeSchema>;
@@ -68,6 +79,8 @@ export type UpdateFuelSettings = z.infer<typeof updateFuelSettingsSchema>;
 
 export const DEFAULT_FUEL_SETTINGS: FuelSettings = {
   enabled: false,
+  pricesDisplayMode: 'table',
+  changesDisplayMode: 'table',
 };
 
 /** Что не показываем: в Лукойле пока только ЭКТО и газ, ЕВРО скрыто */
@@ -80,7 +93,12 @@ export const isFuelVisible = (network: string, fuelKey: string): boolean =>
 
 export const fuelChangeKey = (network: string, fuelKey: string): string => `${network}:${fuelKey}`;
 
-export interface FuelSubscriberDocument extends FuelSettings {
+export interface FuelSubscriberDocument extends Omit<
+  FuelSettings,
+  'pricesDisplayMode' | 'changesDisplayMode'
+> {
+  pricesDisplayMode?: FuelDisplayMode;
+  changesDisplayMode?: FuelDisplayMode;
   _id?: ObjectId;
   chatId: number;
   /** Снапшот, который чат уже получил или должен был получить; null — ещё не видел ни одного */

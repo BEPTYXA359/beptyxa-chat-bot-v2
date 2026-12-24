@@ -1,5 +1,5 @@
 import type { Agenda } from 'agenda';
-import { GrammyError, type Bot } from 'grammy';
+import { GrammyError, InputFile, type Bot } from 'grammy';
 import type { BotContext } from '../../bot/bot.types';
 import { logger } from '../../shared/logger';
 import { MSK_TIMEZONE } from '../../shared/utils/timezone.util';
@@ -8,6 +8,7 @@ import { formatFuelChanges } from './fuel.formatter';
 import type { FuelRepository } from './fuel.repository';
 import { buildFuelPrices } from './fuel.service';
 import type { FuelSubscribersRepository } from './fuel-subscribers.repository';
+import type { FuelCardService } from './fuel-card.service';
 
 const CHECK_JOB = 'fuel_price_check';
 /**
@@ -35,6 +36,7 @@ export class FuelScheduler {
     private readonly repository: FuelRepository,
     private readonly subscribers: FuelSubscribersRepository,
     private readonly bot: Bot<BotContext>,
+    private readonly cards: Pick<FuelCardService, 'renderChanges'>,
   ) {
     this.agenda.define(CHECK_JOB, async () => {
       try {
@@ -72,14 +74,31 @@ export class FuelScheduler {
         (subscriber) => !subscriber.lastSnapshotId?.equals(latest.snapshotId),
       );
       if (pending.length === 0) return;
-      const message = formatFuelChanges(buildFuelPrices(latest, new Map()));
+      const prices = buildFuelPrices(latest, new Map());
+      const message = formatFuelChanges(prices);
+      let imagePromise: Promise<Buffer | null> | undefined;
+      const getImage = (): Promise<Buffer | null> => {
+        imagePromise ??= this.cards.renderChanges(prices).catch((error: unknown) => {
+          logger.error({ err: error }, 'Не удалось отрендерить изменение цен на топливо');
+          return null;
+        });
+        return imagePromise;
+      };
 
       for (const subscriber of pending) {
         // резерв до отправки: сбой после успешной отправки не продублирует сообщение при ретрае
         await this.subscribers.markSeen(subscriber.chatId, latest.snapshotId);
         if (!message) continue;
         try {
-          await sendRichWithFallback(this.bot.api, subscriber.chatId, message);
+          const image = subscriber.changesDisplayMode === 'image' ? await getImage() : null;
+          if (image) {
+            await this.bot.api.sendPhoto(
+              subscriber.chatId,
+              new InputFile(image, `fuel-changes-${latest.snapshotId.toHexString()}.png`),
+            );
+          } else {
+            await sendRichWithFallback(this.bot.api, subscriber.chatId, message);
+          }
         } catch (error) {
           if (isRejectedByTelegram(error)) {
             logger.info(

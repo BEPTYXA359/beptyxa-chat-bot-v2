@@ -92,10 +92,17 @@ export class FuelService {
    */
   async updateSettings(chatId: number, patch: UpdateFuelSettings): Promise<FuelSettings> {
     const validPatch = updateFuelSettingsSchema.parse(patch);
-    const seenSnapshotId: ObjectId | null = validPatch.enabled
-      ? ((await this.repository.getLatest())?.snapshotId ?? null)
-      : null;
-    await this.subscribers.setEnabled(chatId, validPatch.enabled, seenSnapshotId);
+    let seenSnapshotId: ObjectId | null | undefined;
+    if (validPatch.enabled !== undefined) {
+      seenSnapshotId = validPatch.enabled
+        ? ((await this.repository.getLatest())?.snapshotId ?? null)
+        : null;
+    }
+    if (seenSnapshotId === undefined) {
+      await this.subscribers.upsert(chatId, validPatch);
+    } else {
+      await this.subscribers.upsert(chatId, validPatch, seenSnapshotId);
+    }
     return this.getSettings(chatId);
   }
 }

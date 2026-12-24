@@ -1,4 +1,4 @@
-import { Bot, GrammyError } from 'grammy';
+import { Bot, GrammyError, InputFile } from 'grammy';
 import { describe, expect, it, vi } from 'vitest';
 import type { BotContext } from '../../bot/bot.types';
 import { buildFuelPrices } from './fuel.service';
@@ -17,25 +17,37 @@ const prices = () =>
     new Map(),
   );
 
-const createHarness = (result: FuelPrices | null, error?: Error) => {
+const createHarness = (
+  result: FuelPrices | null,
+  error?: Error,
+  displayMode: 'table' | 'image' = 'table',
+) => {
   const command = vi.fn();
   const hears = vi.fn();
   const bot = { command, hears } as unknown as Bot<BotContext>;
   const service = {
     getPrices: error ? vi.fn().mockRejectedValue(error) : vi.fn().mockResolvedValue(result),
+    getSettings: vi.fn().mockResolvedValue({
+      enabled: false,
+      pricesDisplayMode: displayMode,
+      changesDisplayMode: 'table',
+    }),
   };
-  setupFuelCommands(bot, service as never);
+  const cardService = { renderPrices: vi.fn().mockResolvedValue(Buffer.from('png')) };
+  setupFuelCommands(bot, service as never, cardService as never);
 
   const api = {
     sendRichMessage: vi.fn().mockResolvedValue({}),
     sendMessage: vi.fn().mockResolvedValue({}),
   };
   const reply = vi.fn().mockResolvedValue({});
+  const replyWithPhoto = vi.fn().mockResolvedValue({});
   const ctx = {
     chat: { id: -100123 },
     msg: { message_id: 10 },
     api,
     reply,
+    replyWithPhoto,
     startTyping: vi.fn(),
   } as unknown as BotContext;
 
@@ -45,7 +57,10 @@ const createHarness = (result: FuelPrices | null, error?: Error) => {
     commandHandler: command.mock.calls[0][1] as FuelHandler,
     ctx,
     api,
+    service,
+    cardService,
     reply,
+    replyWithPhoto,
   };
 };
 
@@ -99,6 +114,49 @@ describe('ответ с ценами', () => {
     await byWord(harness, 'топливо');
     expect(harness.api.sendMessage).toHaveBeenCalledTimes(1);
     expect(harness.api.sendMessage.mock.calls[0][1]).toContain('<pre>');
+  });
+
+  it('в режиме карточки рендерит и отправляет PNG ответом на запрос', async () => {
+    const harness = createHarness(prices(), undefined, 'image');
+
+    await byCommand(harness);
+
+    expect(harness.service.getSettings).toHaveBeenCalledWith(-100123);
+    expect(harness.cardService.renderPrices).toHaveBeenCalledWith(expect.any(Object));
+    expect(harness.replyWithPhoto).toHaveBeenCalledWith(expect.any(InputFile), {
+      reply_parameters: { message_id: 10 },
+    });
+    expect(harness.api.sendRichMessage).not.toHaveBeenCalled();
+  });
+
+  it('при ошибке рендера карточки отправляет обычную таблицу', async () => {
+    const harness = createHarness(prices(), undefined, 'image');
+    harness.cardService.renderPrices.mockRejectedValue(new Error('Chromium unavailable'));
+
+    await byWord(harness, 'топливо');
+
+    expect(harness.replyWithPhoto).not.toHaveBeenCalled();
+    expect(harness.api.sendRichMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('при ошибке отправки карточки отправляет обычную таблицу', async () => {
+    const harness = createHarness(prices(), undefined, 'image');
+    harness.replyWithPhoto.mockRejectedValue(new Error('PHOTO_INVALID_DIMENSIONS'));
+
+    await byCommand(harness);
+
+    expect(harness.api.sendRichMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('при ошибке чтения настроек отправляет таблицу по умолчанию', async () => {
+    const harness = createHarness(prices(), undefined, 'image');
+    harness.service.getSettings.mockRejectedValue(new Error('Mongo unavailable'));
+
+    await byCommand(harness);
+
+    expect(harness.cardService.renderPrices).not.toHaveBeenCalled();
+    expect(harness.api.sendRichMessage).toHaveBeenCalledTimes(1);
+    expect(harness.reply).not.toHaveBeenCalledWith(expect.stringContaining('системная ошибка'));
   });
 
   it('объясняет, что цены ещё не собраны', async () => {

@@ -24,8 +24,8 @@ const createService = (
   const stored: Partial<FuelSubscriberDocument> | null = document;
   const subscribers = {
     getByChat: vi.fn().mockImplementation(async () => (stored ? { ...stored } : null)),
-    setEnabled: vi.fn().mockImplementation(async (_chatId: number, enabled: boolean) => {
-      if (stored) stored.enabled = enabled;
+    upsert: vi.fn().mockImplementation(async (_chatId: number, patch: { enabled?: boolean }) => {
+      if (stored) Object.assign(stored, patch);
     }),
   };
   const service = new FuelService(repository as never, subscribers as never);
@@ -126,10 +126,29 @@ describe('buildFuelPrices', () => {
   });
 });
 
-describe('настройки подписки', () => {
-  it('по умолчанию уведомления выключены', async () => {
+describe('настройки топлива', () => {
+  it('по умолчанию уведомления выключены, оба формата — таблицы', async () => {
     const { service } = createService(snapshot(), null);
-    expect(await service.getSettings(-100)).toEqual({ enabled: false });
+    expect(await service.getSettings(-100)).toEqual({
+      enabled: false,
+      pricesDisplayMode: 'table',
+      changesDisplayMode: 'table',
+    });
+  });
+
+  it('восстанавливает табличные режимы для старого документа', async () => {
+    const { service } = createService(snapshot(), {
+      chatId: -100,
+      enabled: true,
+      lastSnapshotId: idA,
+      updatedAt: new Date(),
+    });
+
+    expect(await service.getSettings(-100)).toEqual({
+      enabled: true,
+      pricesDisplayMode: 'table',
+      changesDisplayMode: 'table',
+    });
   });
 
   it('при включении фиксирует текущий снапшот как полученный', async () => {
@@ -141,28 +160,76 @@ describe('настройки подписки', () => {
     });
     const settings = await service.updateSettings(-100, { enabled: true });
     expect(repository.getLatest).toHaveBeenCalled();
-    expect(subscribers.setEnabled).toHaveBeenCalledWith(-100, true, idA);
-    expect(settings).toEqual({ enabled: true });
+    expect(subscribers.upsert).toHaveBeenCalledWith(-100, { enabled: true }, idA);
+    expect(settings).toEqual({
+      enabled: true,
+      pricesDisplayMode: 'table',
+      changesDisplayMode: 'table',
+    });
   });
 
   it('при включении без собранных цен запоминает null', async () => {
     const { service, subscribers } = createService(null);
     await service.updateSettings(-100, { enabled: true });
-    expect(subscribers.setEnabled).toHaveBeenCalledWith(-100, true, null);
+    expect(subscribers.upsert).toHaveBeenCalledWith(-100, { enabled: true }, null);
   });
 
   it('при выключении не смотрит в снапшоты', async () => {
     const { service, repository, subscribers } = createService(snapshot());
     await service.updateSettings(-100, { enabled: false });
     expect(repository.getLatest).not.toHaveBeenCalled();
-    expect(subscribers.setEnabled).toHaveBeenCalledWith(-100, false, null);
+    expect(subscribers.upsert).toHaveBeenCalledWith(-100, { enabled: false }, null);
   });
 
-  it('отклоняет некорректный патч', async () => {
+  it('обновляет формат цен независимо от подписки и формата уведомлений', async () => {
+    const { service, repository, subscribers } = createService(snapshot(), {
+      chatId: -100,
+      enabled: true,
+      pricesDisplayMode: 'table',
+      changesDisplayMode: 'image',
+      lastSnapshotId: idA,
+      updatedAt: new Date(),
+    });
+
+    const settings = await service.updateSettings(-100, { pricesDisplayMode: 'image' });
+
+    expect(repository.getLatest).not.toHaveBeenCalled();
+    expect(subscribers.upsert).toHaveBeenCalledWith(-100, { pricesDisplayMode: 'image' });
+    expect(settings).toEqual({
+      enabled: true,
+      pricesDisplayMode: 'image',
+      changesDisplayMode: 'image',
+    });
+  });
+
+  it('обновляет формат уведомлений без снапшота и второго формата', async () => {
+    const { service, repository, subscribers } = createService(snapshot(), {
+      chatId: -100,
+      enabled: false,
+      pricesDisplayMode: 'image',
+      changesDisplayMode: 'table',
+      lastSnapshotId: null,
+      updatedAt: new Date(),
+    });
+
+    const settings = await service.updateSettings(-100, { changesDisplayMode: 'image' });
+
+    expect(repository.getLatest).not.toHaveBeenCalled();
+    expect(subscribers.upsert).toHaveBeenCalledWith(-100, { changesDisplayMode: 'image' });
+    expect(settings.pricesDisplayMode).toBe('image');
+    expect(settings.changesDisplayMode).toBe('image');
+    expect(settings.enabled).toBe(false);
+  });
+
+  it.each([
+    { enabled: 'да' },
+    { pricesDisplayMode: 'картинка' },
+    { changesDisplayMode: 'картинка' },
+  ])('отклоняет некорректный патч %j', async (patch) => {
     const { service } = createService();
     await expect(
       // @ts-expect-error проверяем рантайм-валидацию
-      service.updateSettings(-100, { enabled: 'да' }),
+      service.updateSettings(-100, patch),
     ).rejects.toThrow();
   });
 });

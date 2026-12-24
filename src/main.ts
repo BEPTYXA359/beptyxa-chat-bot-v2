@@ -58,6 +58,7 @@ import { FuelSubscribersRepository } from './modules/fuel/fuel-subscribers.repos
 import { FuelService } from './modules/fuel/fuel.service';
 import { FuelScheduler } from './modules/fuel/fuel.scheduler';
 import { setupFuelCommands } from './modules/fuel/fuel.command';
+import { FuelCardService } from './modules/fuel/fuel-card.service';
 
 async function bootstrap() {
   try {
@@ -161,7 +162,14 @@ async function bootstrap() {
     await fuelRepository.ensureIndexes();
     await fuelSubscribersRepository.ensureIndexes();
     const fuelService = new FuelService(fuelRepository, fuelSubscribersRepository);
-    const fuelScheduler = new FuelScheduler(agenda, fuelRepository, fuelSubscribersRepository, bot);
+    const fuelCardService = new FuelCardService(imageRenderer);
+    const fuelScheduler = new FuelScheduler(
+      agenda,
+      fuelRepository,
+      fuelSubscribersRepository,
+      bot,
+      fuelCardService,
+    );
 
     await agenda.start();
     try {
@@ -193,7 +201,7 @@ async function bootstrap() {
 
     // до catch-all чата: тот первым делает случайную выборку Балабола на каждое текстовое сообщение
     setupCarPlateCommands(bot, carPlateService, carPlateCardService);
-    setupFuelCommands(bot, fuelService);
+    setupFuelCommands(bot, fuelService, fuelCardService);
     setupSteamCommands(bot, reminderService, steamCardService);
     setupChatCommands(bot);
     setupSubscriptionCallbacks(bot, subscriptionService);
