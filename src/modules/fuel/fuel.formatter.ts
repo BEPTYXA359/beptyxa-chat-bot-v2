@@ -70,6 +70,8 @@ export interface FuelSummaryCell {
   price: number;
   /** Изменение в последнем снапшоте; null — цена не менялась */
   delta: number | null;
+  /** Показана последняя известная цена, топливо временно не найдено */
+  stale: boolean;
 }
 
 export interface FuelSummaryRow {
@@ -113,6 +115,7 @@ export const buildFuelSummary = (prices: FuelPrices): FuelSummary => {
       entry.cells[columnIndex] = {
         price: fuel.price,
         delta: latestDeltas.get(fuelChangeKey(network.network, fuel.fuelKey)) ?? null,
+        stale: fuel.stale,
       };
       rows.set(row, entry);
     }
@@ -132,12 +135,17 @@ export const buildFuelSummary = (prices: FuelPrices): FuelSummary => {
   };
 };
 
+const STALE_NOTE = '* — последняя известная цена, топливо временно не найдено';
+
+export const hasStaleFuelCells = (summary: FuelSummary): boolean =>
+  summary.rows.some((row) => row.cells.some((cell) => cell?.stale));
+
 /** Дельта последнего обновления надстрочной цифрой у цены */
 const priceWithDelta = (cell: FuelSummaryCell): string =>
-  `${formatPrice(cell.price)}${cell.delta == null ? '' : `<sup>${formatDelta(cell.delta)}</sup>`}`;
+  `${formatPrice(cell.price)}${cell.stale ? '*' : ''}${cell.delta == null ? '' : `<sup>${formatDelta(cell.delta)}</sup>`}`;
 
 const priceWithDeltaText = (cell: FuelSummaryCell): string =>
-  `${formatPrice(cell.price)}${cell.delta == null ? '' : ` ${formatDelta(cell.delta)}`}`;
+  `${formatPrice(cell.price)}${cell.stale ? '*' : ''}${cell.delta == null ? '' : ` ${formatDelta(cell.delta)}`}`;
 
 /** Таблица текущих цен по всем сетям — ответ на команду «топливо» */
 export function formatFuelPrices(prices: FuelPrices): FuelFormattedMessage {
@@ -192,29 +200,22 @@ export function formatFuelPrices(prices: FuelPrices): FuelFormattedMessage {
     )
     .join('')}${changeRowHtml}</table>`;
 
+  const staleNoteHtml = hasStaleFuelCells(summary) ? `<p>${STALE_NOTE}</p>` : '';
+  const staleNoteText = hasStaleFuelCells(summary) ? `\n${STALE_NOTE}` : '';
   return {
-    richHtml: [`<h2>${TITLE}</h2>`, richTable, `<p>${updated}</p>`].join(''),
-    fallbackHtml: [`<b>${TITLE}</b>\n<pre>${escapeHtml(table)}</pre>\n${updated}`],
+    richHtml: [`<h2>${TITLE}</h2>`, richTable, `<p>${updated}</p>${staleNoteHtml}`].join(''),
+    fallbackHtml: [`<b>${TITLE}</b>\n<pre>${escapeHtml(table)}</pre>\n${updated}${staleNoteText}`],
   };
 }
 
-/** Было, стало и что именно поменялось */
+/** Было, стало и дельта ценового изменения */
 export const describeChange = (
   change: FuelChange,
-): { before: string; after: string; delta: string } => {
-  switch (change.kind) {
-    case 'appeared':
-      return { before: '—', after: formatPriceOrDash(change.newPrice), delta: 'появилось' };
-    case 'disappeared':
-      return { before: formatPriceOrDash(change.oldPrice), after: '—', delta: 'пропало' };
-    default:
-      return {
-        before: formatPriceOrDash(change.oldPrice),
-        after: formatPriceOrDash(change.newPrice),
-        delta: change.delta == null ? '' : formatDelta(change.delta),
-      };
-  }
-};
+): { before: string; after: string; delta: string } => ({
+  before: formatPriceOrDash(change.oldPrice),
+  after: formatPriceOrDash(change.newPrice),
+  delta: change.delta == null ? '' : formatDelta(change.delta),
+});
 
 export const changeTitle = (changes: FuelChange[]): string => {
   const priceDeltas = changes.flatMap((change) =>
@@ -228,12 +229,12 @@ export const changeTitle = (changes: FuelChange[]): string => {
 };
 
 /**
- * Уведомление подписчикам: только то, что изменилось; null — уведомлять не о чем.
- * Наличие (мало/в наличии) — про конкретную колонку АЗС, интересует только цена:
- * availability_changed не уведомляет и в таблицы не попадает
+ * Уведомление подписчикам: только об изменении известной цены; null — уведомлять не о чем.
+ * Пропажа, появление (без сравнения с прошлой ценой на стороне парсера) и смена наличия
+ * не уведомляют: интересует только реальная дельта цены
  */
 export function formatFuelChanges(prices: FuelPrices): FuelFormattedMessage | null {
-  const priceChanges = prices.changes.filter((change) => change.kind !== 'availability_changed');
+  const priceChanges = prices.changes.filter((change) => change.kind === 'price_changed');
   if (priceChanges.length === 0) return null;
 
   const changesByNetwork = new Map<string, FuelChange[]>();

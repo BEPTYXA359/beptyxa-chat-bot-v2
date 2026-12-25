@@ -109,6 +109,23 @@ describe('formatFuelPrices', () => {
     expect(message.richHtml).not.toContain('Изменения:');
   });
 
+  it('помечает последнюю известную цену звёздочкой и сноской', () => {
+    const withStale = snapshot();
+    withStale.networks.rosneft.resolved['92'] = {
+      fuelKey: '92',
+      label: 'АИ-92',
+      price: 68.8,
+      stale: true,
+    };
+    const message = formatFuelPrices(buildFuelPrices(withStale, new Map()));
+    expect(message.richHtml).toContain('<td align="center">68,80*</td>');
+    expect(message.richHtml).toContain('* — последняя известная цена, топливо временно не найдено');
+    expect(message.fallbackHtml[0]).toContain('68,80*');
+    expect(message.fallbackHtml[0]).toContain(
+      '* — последняя известная цена, топливо временно не найдено',
+    );
+  });
+
   it('рисует заглушку, когда ни у одной сети нет цен', () => {
     const empty = snapshot({
       networks: {
@@ -163,38 +180,45 @@ describe('formatFuelChanges', () => {
     expect(message.richHtml).toContain('−0,25');
   });
 
-  it('описывает появление и пропажу цены', () => {
+  it('не уведомляет о появлении и пропаже цены, в смешанном снапшоте берёт только price_changed', () => {
+    const nonPriceChanges = [
+      change({
+        fuelKey: '100_ecto',
+        label: 'АИ-100 ЭКТО',
+        kind: 'appeared',
+        oldPrice: null,
+        newPrice: 103.5,
+        delta: null,
+      }),
+      change({
+        fuelKey: 'dt_ecto',
+        label: 'ДТ ЭКТО',
+        kind: 'disappeared',
+        oldPrice: 88.68,
+        newPrice: null,
+        delta: null,
+      }),
+    ];
+    expect(
+      formatFuelChanges(
+        buildFuelPrices(snapshot({ hasChanges: true, changes: nonPriceChanges }), new Map()),
+      ),
+    ).toBeNull();
+
     const message = formatFuelChanges(
       buildFuelPrices(
         snapshot({
           hasChanges: true,
-          changes: [
-            change({
-              fuelKey: '100_ecto',
-              label: 'АИ-100 ЭКТО',
-              kind: 'appeared',
-              oldPrice: null,
-              newPrice: 103.5,
-              delta: null,
-            }),
-            change({
-              fuelKey: 'dt_ecto',
-              label: 'ДТ ЭКТО',
-              kind: 'disappeared',
-              oldPrice: 88.68,
-              newPrice: null,
-              delta: null,
-            }),
-          ],
+          changes: [...nonPriceChanges, change({ fuelKey: '92_ecto', delta: 0.5 })],
         }),
         new Map(),
       ),
     )!;
-    expect(message.richHtml).toContain('Цены на топливо изменились');
-    expect(message.richHtml).toContain('<td>—</td><td>103,50</td><td><b>появилось</b></td>');
-    expect(message.richHtml).toContain('<td>88,68</td><td>—</td><td><b>пропало</b></td>');
-    expect(message.fallbackHtml[0]).toContain('АИ-100 ЭКТО: — → 103,50 (появилось)');
-    expect(message.fallbackHtml[0]).toContain('ДТ ЭКТО: 88,68 → — (пропало)');
+    expect(message.richHtml).toContain('АИ-92 ЭКТО');
+    expect(message.richHtml).not.toContain('АИ-100 ЭКТО');
+    expect(message.richHtml).not.toContain('ДТ ЭКТО');
+    expect(message.richHtml).not.toContain('появилось');
+    expect(message.richHtml).not.toContain('пропало');
   });
 
   it('не уведомляет о смене наличия: мало/в наличии не про цену', () => {

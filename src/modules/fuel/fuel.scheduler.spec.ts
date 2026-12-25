@@ -92,6 +92,36 @@ describe('check', () => {
     expect(api.sendRichMessage).not.toHaveBeenCalled();
   });
 
+  it('отмечает просмотренным снапшот с одними пропажами и появлениями без отправки', async () => {
+    const silent = snapshot({
+      hasChanges: true,
+      changes: [
+        change({
+          fuelKey: '92_ecto',
+          kind: 'disappeared',
+          oldPrice: 70.29,
+          newPrice: null,
+          delta: null,
+        }),
+        change({
+          fuelKey: '95_ecto',
+          kind: 'appeared',
+          oldPrice: null,
+          newPrice: 76.49,
+          delta: null,
+        }),
+      ],
+    });
+    const { scheduler, subscribers, api, cardService } = createHarness(silent, [
+      subscriber(1, null, 'image'),
+    ]);
+    await scheduler.check();
+    expect(subscribers.markSeen).toHaveBeenCalledWith(1, idA);
+    expect(api.sendRichMessage).not.toHaveBeenCalled();
+    expect(api.sendPhoto).not.toHaveBeenCalled();
+    expect(cardService.renderChanges).not.toHaveBeenCalled();
+  });
+
   it('отправляет изменение тем, кто его ещё не видел', async () => {
     const { scheduler, subscribers, api } = createHarness(changedSnapshot(), [
       subscriber(1, idB),

@@ -51,6 +51,7 @@ export function buildFuelPrices(
           stationNumber: resolved.stationNumber ?? null,
           availability: resolved.availability ?? null,
           discountPrice: resolved.discountPrice ?? null,
+          stale: resolved.stale ?? false,
           lastDelta: lastDeltas.get(key) ?? null,
         },
       ];

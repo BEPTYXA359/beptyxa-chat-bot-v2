@@ -8,6 +8,7 @@ import {
   formatDeltaDate,
   formatFuelDate,
   formatPrice,
+  hasStaleFuelCells,
 } from './fuel.formatter';
 import type { FuelChange, FuelNetworkPrices, FuelPrices } from './fuel.types';
 
@@ -130,7 +131,7 @@ export const buildFuelPricesCardHtml = (prices: FuelPrices): string => {
       return `<div class="fuel-price-cell" data-price-cell="${escapeHtml(row.key)}">
         <span class="fuel-fuel-label">${escapeHtml(label)}</span>
         <div class="fuel-price">
-          <span class="fuel-price-value">${cell ? formatPrice(cell.price) : '—'}</span>
+          <span class="fuel-price-value">${cell ? `${formatPrice(cell.price)}${cell.stale ? '*' : ''}` : '—'}</span>
           <span class="fuel-price-unit">₽/л</span>
         </div>
         ${cell ? priceDelta(cell.delta) : ''}
@@ -143,8 +144,19 @@ export const buildFuelPricesCardHtml = (prices: FuelPrices): string => {
       <div class="fuel-board-body">${rows.join('')}</div>
     </section>`;
   });
-  const warning = prices.failedNetworks.length
-    ? `<footer class="fuel-footer"><div class="fuel-footer-warning">Не удалось обновить: ${escapeHtml(prices.failedNetworks.join(', '))} — показаны предыдущие цены</div></footer>`
+  const footerNotes: string[] = [];
+  if (prices.failedNetworks.length) {
+    footerNotes.push(
+      `<div class="fuel-footer-warning">Не удалось обновить: ${escapeHtml(prices.failedNetworks.join(', '))} — показаны предыдущие цены</div>`,
+    );
+  }
+  if (hasStaleFuelCells(summary)) {
+    footerNotes.push(
+      '<div class="fuel-footer-warning">* — последняя известная цена, топливо временно не найдено</div>',
+    );
+  }
+  const footer = footerNotes.length
+    ? `<footer class="fuel-footer">${footerNotes.join('')}</footer>`
     : '';
   return page(`<main class="fuel-sheet fuel-prices" data-image-root>
     <header class="fuel-header">
@@ -152,7 +164,7 @@ export const buildFuelPricesCardHtml = (prices: FuelPrices): string => {
       <div class="fuel-updated">${formatFuelDate(prices.fetchedAt)} МСК</div>
     </header>
     <div class="fuel-boards" data-price-layout="typography-stack">${boards.join('')}</div>
-    ${warning}
+    ${footer}
   </main>`);
 };
 
@@ -182,15 +194,12 @@ const changeNetworkHtml = (
   const name = network?.name ?? networkKey;
   const rows = changes.map((change) => {
     const described = describeChange(change);
-    const beforeClass = change.kind === 'appeared' ? 'fuel-change-empty' : 'fuel-change-before';
-    const afterClass = change.kind === 'disappeared' ? 'fuel-change-empty' : 'fuel-change-after';
-    const unit = change.kind === 'disappeared' ? '' : '<span class="fuel-change-unit">₽/л</span>';
     return `<div class="fuel-change-row" data-change-row="${escapeHtml(change.fuelKey)}">
       <div class="fuel-change-label">${escapeHtml(change.label)}</div>
       <div class="fuel-change-values">
-        <span class="${beforeClass}">${described.before}</span>
+        <span class="fuel-change-before">${described.before}</span>
         <span class="fuel-change-arrow-small">→</span>
-        <span class="${afterClass}">${described.after}</span>${unit}
+        <span class="fuel-change-after">${described.after}</span><span class="fuel-change-unit">₽/л</span>
       </div>
       ${changeDelta(change)}
     </div>`;
@@ -202,7 +211,7 @@ const changeNetworkHtml = (
 };
 
 export const buildFuelChangesCardHtml = (prices: FuelPrices): string => {
-  const changes = prices.changes.filter((change) => change.kind !== 'availability_changed');
+  const changes = prices.changes.filter((change) => change.kind === 'price_changed');
   const changesByNetwork = new Map<string, FuelChange[]>();
   for (const change of changes) {
     changesByNetwork.set(change.network, [...(changesByNetwork.get(change.network) ?? []), change]);

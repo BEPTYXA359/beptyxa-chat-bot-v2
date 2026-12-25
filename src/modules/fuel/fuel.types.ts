@@ -16,6 +16,8 @@ const resolvedPriceSchema = z.object({
   stationNumber: z.string().nullish(),
   availability: availabilitySchema.nullish(),
   discountPrice: z.number().nullish(),
+  /** true — топливо временно не найдено, показана последняя известная цена */
+  stale: z.boolean().optional(),
 });
 
 const networkSnapshotSchema = z.object({
@@ -119,6 +121,7 @@ export interface FuelPriceRow {
   stationNumber: string | null;
   availability: FuelAvailability | null;
   discountPrice: number | null;
+  stale: boolean;
   lastDelta: FuelLastDelta | null;
 }
 

@@ -88,6 +88,17 @@ describe('карточка актуальных цен', () => {
     expect(html).toContain('показаны предыдущие цены');
   });
 
+  it('помечает последнюю известную цену звёздочкой и сноской', () => {
+    const current = prices();
+    const lukoil92 = current.networks[0].fuels.find((f) => f.fuelKey === '92_ecto')!;
+    lukoil92.stale = true;
+
+    const html = buildFuelPricesCardHtml(current);
+
+    expect(html).toContain('70,29*');
+    expect(html).toContain('* — последняя известная цена, топливо временно не найдено');
+  });
+
   it('экранирует названия сетей и топлива', () => {
     const current = prices();
     const [first] = current.networks;
@@ -164,32 +175,39 @@ describe('карточка изменений', () => {
     expect(html).toContain('text-box: trim-both cap alphabetic');
   });
 
-  it('показывает появление и исчезновение и скрывает изменения наличия', () => {
+  it('показывает только price_changed и скрывает появление, пропажу и изменения наличия', () => {
     const html = buildFuelChangesCardHtml(
       prices([
         change({
-          fuelKey: '92_ecto',
+          fuelKey: '100_ecto',
           kind: 'appeared',
           oldPrice: null,
-          newPrice: 70.29,
+          newPrice: 103.5,
           delta: null,
         }),
         change({
-          fuelKey: '92_ecto',
+          fuelKey: 'dt_ecto',
           kind: 'disappeared',
-          oldPrice: 69.79,
+          oldPrice: 88.68,
           newPrice: null,
           delta: null,
         }),
-        change({ kind: 'availability_changed', label: 'Скрытое наличие', delta: null }),
+        change({
+          kind: 'availability_changed',
+          label: 'Скрытое наличие',
+          newPrice: 76.49,
+          delta: 0,
+        }),
+        change({ fuelKey: '92_ecto', label: 'Видимый рост', delta: 0.5 }),
       ]),
     );
 
-    expect(html).toContain('появилось');
-    expect(html).toContain('пропало');
+    expect(html).not.toContain('появилось');
+    expect(html).not.toContain('пропало');
     expect(html).not.toContain('Скрытое наличие');
-    expect(html.match(/<span class="fuel-change-empty">—<\/span>/g)).toHaveLength(2);
-    expect(html).not.toContain('<span class="fuel-change-before">—</span>');
-    expect(html.match(/<span class="fuel-change-unit">₽\/л<\/span>/g)).toHaveLength(1);
+    expect(html).not.toContain('data-change-row="100_ecto"');
+    expect(html).not.toContain('data-change-row="dt_ecto"');
+    expect(html).toContain('Видимый рост');
+    expect(html.match(/data-change-row=/g)).toHaveLength(1);
   });
 });
